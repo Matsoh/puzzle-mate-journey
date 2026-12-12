@@ -9,6 +9,34 @@
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
 
+## Working together (shared by every assistant)
+This file is the shared rulebook for Claude, ChatGPT/Codex and Lovable; `roadmap.md` is the handover log between them (one numbered section per feature, written in Norwegian). Read both before changing anything.
+
+### Workflow
+1. Start from the latest `main`. Mattias runs "Pull origin" in GitHub Desktop first; the Mac folder `Documents/GitHub/puzzle-mate-journey` is the working copy all assistants share, so read the current files there instead of trusting an older copy.
+2. Make the change in that folder. An assistant that cannot write to it hands over whole files with full paths, never excerpts.
+3. Before calling it done: `bunx tsc --noEmit`, `bunx vitest run`, `bun run build`. Say plainly what was tested and what was not — including when the checks could not be run at all.
+4. Add a numbered section to `roadmap.md`, and update this file when the architecture changes.
+5. Suggest a short Norwegian commit name (e.g. «Turnering mot bots»). One feature per commit.
+6. Mattias commits and pushes in GitHub Desktop, Lovable picks the commit up, and he clicks Publish in Lovable. Assistants do not push.
+
+### Rules
+- Never force-push or rewrite pushed history (see the Lovable note above).
+- Do not commit `bun.lock`; change `package.json` only — Lovable updates the lockfile.
+- Do not edit files Lovable generates: `src/integrations/supabase/types.ts` and the existing files in `drizzle/migrations/` and `supabase/migrations/`.
+- New routes: `src/routeTree.gen.ts` is regenerated when the dev server starts (`bun run dev`); include it in the commit.
+- Database changes and edge functions: put the SQL/code in the repo and give Mattias a text to paste into the Lovable chat, so Lovable runs the migration or deploys the function.
+- API keys live only in Lovable Secrets. Never ask for keys or passwords in chat, and never use credentials pasted there.
+- Pure logic goes in `src/lib` with tests alongside; components only render what the logic says.
+- Never delete or move a file without naming it in the hand-over.
+- Do not change an existing rule in this file as a side effect of other work — propose the change and say why.
+
+### Product principles
+- The player is a child (11). Characters are always marked as Goblin-world characters and never presented as real people; no location sharing; daily caps on every reward.
+- All UI text is Norwegian. Mike speaks English only.
+- Mike's ElevenLabs voice is used only in Ring Mike and in Mike Skolen (lessons, master games, training games, exam); ladder, free play, tournament, rival and friend games are text-only.
+- Chess advice comes from engine facts, never from a model's guess.
+
 ## Architecture rules
 - Personal progress stores are built with `createSyncedStore` in `src/lib/cloud-sync.ts`: server table `user_state` (one row per store, optimistic revision via `save_user_state`, conflict merge in pure `sync-merge.ts`) plus a per-user device cache; writes are ignored until an approved user is hydrated — fail-closed and no blind overwrites.
 - Route chunks load lazily, so a synced store may be created after the user was activated: `createSyncedStore` then hydrates it at once from the rows fetched at activation (`lastRows`) plus the device cache (`hydrateStore`) – never read or write a store that is still at defaults.

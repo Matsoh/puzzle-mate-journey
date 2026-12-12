@@ -203,3 +203,7 @@
 - **Skyggen**: venter i hver region han har nådd (rating 1510–2010, skjult). Replikkene er klassens motto vendt på hodet; første seier i en region gir +40 XP, +20 🪙 og et segl (7 totalt). I Mesterborgen avslører den at den var feilene hans.
 - Partiene går i `/parti` (`opp=rival:<id>&enc=…`, `opp=shadow:<n>`), teller på rating og XP som stigen, aldri på `beaten`. Rivalene er alltid merket 👾 «Goblin-verdenen» og holdes adskilt fra ekte venner.
 - **Feilretting i synk**: stores som opprettes etter innlogging (late lastede sider) ble aldri hentet fra skyen og sto på standardverdier. `createSyncedStore` henter dem nå straks fra radene som ble lastet ved innlogging. Gjaldt turnering, repertoar, turneringsdatoer og trener-stores ved direkte innlasting av en annen side.
+
+## 36. Felles arbeidsflyt for assistentene
+- `AGENTS.md` har fått seksjonen «Working together»: arbeidsflyten (Pull origin → endre i Mac-mappa → `bunx tsc --noEmit`, `bunx vitest run`, `bun run build` → roadmap → norsk commit-navn → Mattias pusher i GitHub Desktop og trykker Publish i Lovable), reglene (ingen force-push, ikke commit `bun.lock`, ikke rør Lovable-genererte filer, databaseendringer via Lovable-chatten, nøkler bare i Lovable Secrets) og produktprinsippene (barn som bruker, norsk UI, Mike på engelsk, stemme bare i Ring Mike og Mike Skolen).
+- `AGENTS.md` er felles regelbok for Claude og ChatGPT/Codex; denne fila er overleveringsloggen mellom dem. Arkitekturreglene er ikke endret. Ingen kodeendringer.
