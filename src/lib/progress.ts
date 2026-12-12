@@ -36,6 +36,8 @@ export type Progress = {
   motifs: Record<string, number>;
   /** Gold coins — earned from the daily chest, spent in the avatar workshop. */
   coins: number;
+  /** Village saves are scoped to the signed-in player. */
+  village?: Record<string, string>;
   /** Day → coins won from that day's chest (also marks it as opened). */
   chests: Record<string, number>;
   /** Avatar workshop: chosen parts and owned paid parts. */

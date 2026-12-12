@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { Village } from "@/components/world/Village";
 import { GameRow } from "@/components/GameRow";
 import { useEffect, useState } from "react";
 import { Flame, Puzzle, Swords, Check, ChevronRight, Sparkles, MessageCircle } from "lucide-react";
@@ -24,9 +25,9 @@ export const Route = createFileRoute("/")({
     meta: [
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-      { title: "Hjem – Goblin Chess" },
+      { title: "Veien til 2000 Elo – Goblin Chess" },
       { name: "description", content: "Dagens oppdrag, XP og neste motstander på veien mot 2000." },
-      { property: "og:title", content: "Hjem – Goblin Chess" },
+      { property: "og:title", content: "Veien til 2000 Elo – Goblin Chess" },
       { property: "og:description", content: "Daglig sjakktrening med oppdrag, motstandere og Mike." },
     ],
   }),
@@ -70,6 +71,7 @@ function Home() {
   const col = collectionSummary(p);
 
   return (
+    <Village>
     <main className="page-layout page-narrow" onPointerDown={unlockAudio}>
       <header className="mb-5 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
@@ -143,6 +145,7 @@ function Home() {
         <Link to="/partier" className="quest !grid-cols-[auto_minmax(0,1fr)] col-span-2"><span className="quest__check"><Globe className="size-5" /></span><span className="min-w-0"><span className="block font-semibold">Mine partier</span><span className="block text-xs text-muted-foreground">{(p.importedGames ?? []).length ? `${(p.importedGames ?? []).length} partier · ${(p.reviewedGames ?? []).length} analysert av Mike` : "Alle partier du spiller samles her – Mike ser på dem"}</span></span></Link>
       </section>
     </main>
+    </Village>
   );
 }
 
