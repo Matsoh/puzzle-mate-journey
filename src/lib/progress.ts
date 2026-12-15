@@ -38,6 +38,7 @@ export type Progress = {
   coins: number;
   /** Village saves are scoped to the signed-in player. */
   village?: Record<string, string>;
+  villageHero?: import("./village").VillageHero;
   /** Day → coins won from that day's chest (also marks it as opened). */
   chests: Record<string, number>;
   /** Avatar workshop: chosen parts and owned paid parts. */

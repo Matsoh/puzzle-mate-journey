@@ -1,7 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { TOWN, STARS, GUESTS, trainingElo, villagePort, readVillage, writeVillage, type VillageProfile } from "./village";
+import { TOWN, STARS, GUESTS, trainingElo, villageHeroOf, withVillageHero, villagePort, readVillage, writeVillage, type VillageProfile } from "./village";
 
 describe("Bondelandsbyen", () => {
+  it("defaults to Mike, remembers Fluffy and leaves custom portraits and progress untouched", () => {
+    const p = { avatar: { figure: "26", hair: "crop" }, coins: 21, rating: 1678, village: { [TOWN]: "saved" } };
+    expect(villageHeroOf(p)).toBe("mike");
+    const changed = withVillageHero(p, "fluffy");
+    expect(villageHeroOf(changed)).toBe("fluffy");
+    expect(changed).toEqual({ ...p, villageHero: "fluffy" });
+    expect(withVillageHero(changed, "unknown")).toBe(changed);
+    expect(villageHeroOf(withVillageHero(changed, "mike"))).toBe("mike");
+  });
+  it("keeps an equipped plush portrait in sync and retains the other parts", () => {
+    const p = { avatar: { figure: "fluffy", hair: "crop" }, coins: 6 };
+    expect(villageHeroOf(p)).toBe("fluffy");
+    const back = withVillageHero(p, "mike");
+    expect(back.avatar).toEqual({ figure: "mike", hair: "crop" });
+    expect(p.avatar.figure).toBe("fluffy");
+  });
   it("limits training strength independently from rated games", () => {
     expect(trainingElo(1500, 0)).toBe(1350);
     expect(trainingElo(1850, 1)).toBe(1810);

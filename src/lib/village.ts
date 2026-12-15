@@ -4,6 +4,23 @@ export const STARS = "goblin.mike.stars.v2";
 export const GUESTS = "goblin.mike.visitors.v1";
 export const VILLAGE_KEYS = [TOWN, STARS, GUESTS] as const;
 
+export type VillageHero = "mike" | "fluffy";
+export const isVillageHero = (id: unknown): id is VillageHero => id === "mike" || id === "fluffy";
+type HeroProfile = { villageHero?: VillageHero; avatar: Record<string, string> };
+
+/** Only players who chose a plush portrait in the workshop link it to their playing piece. */
+export function villageHeroOf(p: HeroProfile): VillageHero {
+  const figure = p.avatar?.["figure"];
+  if (isVillageHero(figure)) return figure;
+  return isVillageHero(p.villageHero) ? p.villageHero : "mike";
+}
+
+export function withVillageHero<P extends HeroProfile>(p: P, id: unknown): P {
+  if (!isVillageHero(id)) return p;
+  const avatar = isVillageHero(p.avatar?.["figure"]) ? { ...p.avatar, figure: id } : p.avatar;
+  return { ...p, villageHero: id, avatar };
+}
+
 export const destinations = {
   school: "/trener", major: "/turnering", ranked: "/stigen", free: "/fritt",
   film: "/kino", puzzles: "/pusler", friends: "/venner", rivals: "/rivaler",

@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { Check, Lock, BookOpen, ChevronRight, Pencil } from "lucide-react";
 import { updateProgress, useProgress } from "@/lib/progress";
 import { PARTS, PART_KEYS, avatarName, avatarOf, nextUnlocks, owns, unlockLabel, wardrobeSummary, withPart, type PartKey } from "@/lib/avatar";
+import { isVillageHero } from "@/lib/village";
 import { AvatarImage } from "@/components/PlayerAvatar";
 import { LiveAvatar } from "@/components/LiveAvatar";
 import { Mike } from "@/components/Mike";
@@ -100,7 +101,7 @@ function AvatarPage() {
 
       <div className="card-game mb-3 grid place-items-center p-4">
         <LiveAvatar look={parts} className="aspect-square w-60 overflow-hidden rounded-2xl" />
-        <p className="mt-1 text-[11px] text-muted-foreground">{parts.figure === "none" ? "Dra i hodet for å snu det" : "Ferdig figur – velg «Egen 3D» under Figur for å bygge selv"}</p>
+        <p className="mt-1 text-[11px] text-muted-foreground">{isVillageHero(parts.figure) ? "Du bruker denne figuren både på profilen og i 3D-verdenen." : parts.figure === "none" ? "Dra i hodet for å snu det" : "Velg «Egen 3D» under Figur for å bygge selv."}</p>
         <p className="mt-2 text-xs text-muted-foreground">{ward.unlocked} av {ward.total} deler låst opp</p>
       </div>
       {msg && <p role="status" className="mb-3 text-center text-sm font-semibold text-primary">{msg}</p>}
@@ -121,6 +122,9 @@ function AvatarPage() {
         ))}
       </div>
 
+      {tab === "figure" && (
+        <p className="mb-3 text-sm text-muted-foreground">Velg Mike eller Fluffy for å bruke samme figur på profilen og i 3D-verdenen. Begge er gratis.</p>
+      )}
       <div className="part-grid">
         {PARTS[tab].options.map((o) => {
           const on = parts[tab] === o.id;
@@ -153,7 +157,7 @@ function AvatarPage() {
         <Mike mood="chill" className="w-14" animate={false} />
         <p className="mike-bubble text-sm">{ward.unlocked < 90 ? "Looking sharp. Most of the good stuff unlocks by playing – levels, streaks, beating the ladder. Go earn it." : "That wardrobe is getting serious. Almost as serious as your chess."}</p>
       </div>
-      <p className="mt-4 text-[11px] text-muted-foreground">Egen 3D-avatar: Zuri av Bright Kumedzro (MIT) – generert av kode. Ferdige figurer: 3D-pakke fra Canva.</p>
+      <p className="mt-4 text-[11px] text-muted-foreground">Egen 3D-avatar: Zuri av Bright Kumedzro (MIT) – generert av kode. Mike og Fluffy er laget for Goblin Chess. Øvrige figurer er fra Canva.</p>
     </main>
   );
 }

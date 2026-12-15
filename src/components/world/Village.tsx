@@ -1,7 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { getProgress, updateProgress } from "@/lib/progress";
-import { destinations, trainingElo, villagePort } from "@/lib/village";
+import { destinations, isVillageHero, trainingElo, villageHeroOf, villagePort, withVillageHero } from "@/lib/village";
 
 import { OPPONENTS, isUnlocked, ENGINE_ELO_OFFSET } from "@/lib/opponents";
 import { getRivals } from "@/lib/rivals-store";
@@ -11,7 +11,7 @@ import { getClip } from "@/data/gotham";
 function profile() {
   const p = getProgress();
   const next = OPPONENTS.find((o, i) => isUnlocked(i, p.beaten) && !p.beaten.includes(o.id));
-  return { rating: p.rating, cls: p.schoolClass, beaten: p.beaten.length,
+  return { hero: villageHeroOf(p), rating: p.rating, cls: p.schoolClass, beaten: p.beaten.length,
     next: next?.name ?? "", requests: pendingRequests(getRivals()).length };
 }
 
@@ -32,6 +32,11 @@ function WorldScreen({ close }: { close: () => void }) {
     const services = {
       ...port,
       profile,
+      chooseHero(id: unknown) {
+        if (!active || !isVillageHero(id)) return false;
+        updateProgress(p => withVillageHero(p, id));
+        return villageHeroOf(getProgress()) === id;
+      },
       watch(id: string) {
         const clip = getClip(id);
         if (active && clip && clip.cls <= getProgress().schoolClass) {
@@ -60,7 +65,7 @@ function WorldScreen({ close }: { close: () => void }) {
   }, [close, navigate]);
   return (
     <section aria-label="Bondelandsbyen" className="fixed inset-0 z-50 bg-[#09232a]">
-      <iframe title="Mike i Bondelandsbyen" ref={frame} allowFullScreen className="block h-full w-full border-0" />
+      <iframe title="Mike og Fluffy i Bondelandsbyen" ref={frame} allowFullScreen className="block h-full w-full border-0" />
       {failed && <p className="absolute inset-x-0 top-1/2 text-center text-white">Kunne ikke åpne landsbyen. Prøv den vanlige menyen.</p>}
       <button type="button" className="absolute bottom-1 left-1/2 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1 text-xs text-white" onClick={close}>Vanlig meny</button>
     </section>

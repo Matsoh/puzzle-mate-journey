@@ -1,6 +1,7 @@
 // Avatarverkstedet — Tobias builds his own 3D character (Zuri by Bright
 // Kumedzro, MIT, vendored: Memoji-style heads generated from code). Parts unlock by playing: free basics,
 // coins from the daily chest, levels, streaks, beaten opponents, motifs, wins.
+import { isVillageHero } from "./village";
 import type { Progress } from "./progress";
 import { levelFromXp } from "./rules";
 import { OPPONENTS } from "./opponents";
@@ -61,7 +62,7 @@ const FIGURES: readonly (readonly [string, string])[] = [
 
 // Zuri by Bright Kumedzro (MIT, vendored under src/vendor/zuri): 3D Memoji-style heads generated from code, no image assets.
 export const PARTS: Record<PartKey, { label: string; options: PartOption[] }> = {
-  figure: { label: "Figur", options: [free("none", "Egen 3D"), ...series(FIGURES, 20, 5)] },
+  figure: { label: "Figur", options: [free("none", "Egen 3D"), free("mike", "Mike"), free("fluffy", "Fluffy"), ...series(FIGURES, 20, 5)] },
   style: { label: "Stil", options: [free("masculine", "Gutt"), free("feminine", "Jente")] },
   skin: { label: "Hud", options: series([["13", "Lysest"], ["12", "Veldig lys"], ["11", "Lys"], ["10", "Lys beige"], ["9", "Beige"], ["8", "Gyllen"], ["7", "Karamell"], ["6", "Varm brun"], ["5", "Brun"], ["4", "Mørk brun"], ["3", "Dyp brun"], ["2", "Mørk"], ["1", "Veldig mørk"], ["0", "Mørkest"]], 14) },
   face: { label: "Ansikt", options: series([["oval", "Oval"], ["round", "Rund"], ["square", "Firkantet"], ["heart", "Hjerte"], ["long", "Lang"], ["diamond", "Diamant"]], 3, 0) },
@@ -153,6 +154,7 @@ export function withPart(p: Progress, k: PartKey, id: string): Progress | null {
     if (opt.unlock.kind !== "coins" || (p.coins ?? 0) < opt.unlock.cost) return null;
     next = { ...p, coins: p.coins - opt.unlock.cost, avatarOwned: [...(p.avatarOwned ?? []), partId(k, id)] };
   }
+  if (k === "figure" && isVillageHero(id)) next = { ...next, villageHero: id };
   return { ...next, avatar: { ...(next.avatar ?? {}), [k]: id } };
 }
 
