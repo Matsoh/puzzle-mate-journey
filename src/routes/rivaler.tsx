@@ -52,7 +52,7 @@ function RivalsPage() {
   return (
     <main className="page-layout page-narrow">
       <AppHeader title="Rivalboken" />
-      <p className="mb-4 text-sm text-muted-foreground">👾 Spillerne i Goblin-verdenen. De får øye på deg på kartet, utfordrer deg, og noen vil ha omkamp igjen og igjen. Partiene teller på ratingen.</p>
+      <p className="mb-4 text-sm text-muted-foreground">👾 Spillerne i Goblin-verdenen. De får øye på deg i landsbyen, utfordrer deg, og noen vil ha omkamp igjen og igjen. Partiene teller på ratingen.</p>
       <section className="card-game mb-4 grid grid-cols-4 gap-2 p-4 text-center" aria-label="Oversikt">
         {([[`${book.met}/${book.total}`, "møtt"], [String(book.beaten), "slått"], [String(book.friends), "rivaler"], [`${s.shadow.length}/${SHADOW_ELO.length}`, "segl"]] as const).map(([v, l]) => <div key={l}><p className="text-xl font-black tabular-nums">{v}</p><p className="text-xs text-muted-foreground">{l}</p></div>)}
       </section>
@@ -75,7 +75,7 @@ function RivalsPage() {
 
       {friends.length > 0 && <section className="mb-4 space-y-2" aria-label="Dine rivaler"><p className="font-bold">Dine rivaler</p>{friends.map((c) => <Row key={c.id} c={c} rec={s.recs[c.id]!} />)}</section>}
       {others.length > 0 && <section className="mb-4 space-y-2" aria-label="Møtt"><p className="font-bold">Spillere du har møtt</p>{others.map((c) => <Row key={c.id} c={c} rec={s.recs[c.id]!} />)}</section>}
-      {met.length === 0 && <p className="card-game mb-4 p-4 text-sm text-muted-foreground">Du har ikke møtt noen ennå. Åpne kartet – noen får nok øye på deg.</p>}
+      {met.length === 0 && <p className="card-game mb-4 p-4 text-sm text-muted-foreground">Du har ikke møtt noen ennå. Gå ut på torget – noen får nok øye på deg.</p>}
 
       <section className="mb-4" aria-label="Skyggens segl">
         <p className="mb-2 font-bold">Skyggens segl</p>
@@ -97,7 +97,7 @@ function RivalsPage() {
           </div>
         </section>
       )}
-      <Link to="/kart" className="btn-game btn-secondary w-full"><MapIcon /> Til kartet</Link>
+      <Link to="/" className="btn-game btn-secondary w-full"><MapIcon /> Til landsbyen</Link>
     </main>
   );
 }

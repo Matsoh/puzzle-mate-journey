@@ -1,7 +1,7 @@
 // Veien til 2000 as a world: seven regions (one per school class) from
 // Bondelandsbyen up to Mesterborgen, each with its places – the school, the
-// gyms (ladder bosses), the arena, Skyggen and the gate (the exam). Pure view
-// model for the map; tested in world.test.ts.
+// gyms (ladder bosses), the arena, Skyggen and the gate (the exam). Pure level
+// model behind the 3D world (see world-game.ts); tested in world.test.ts.
 import { CLASSES } from "./curriculum";
 import { OPPONENTS, isUnlocked, ratingLabel } from "./opponents";
 import type { Tier } from "./tour-bots";
@@ -137,28 +137,4 @@ export function nodeTarget(node: MapNode): { to: "/trener" | "/pusler" | "/stige
     case "throne": return { to: "/fremgang" };
     case "shadow": return null;
   }
-}
-
-/** Geometry shared by the scenery and the place markers: a 400-wide scene, places on a winding road. */
-export const SCENE_W = 400;
-export const NODE_DY = 124;
-export const PAD_TOP = 118;
-export const PAD_BOTTOM = 98;
-export const sceneHeight = (nodes: number): number => PAD_TOP + PAD_BOTTOM + Math.max(0, nodes - 1) * NODE_DY;
-/**
- * Position of place `i` (0 = lowest) in a scene of `count` places. `phase` is the place's index in the whole
- * region, so a window on the region keeps the same bends in the road.
- */
-export function nodePos(regionN: number, i: number, count: number, phase = i): { x: number; y: number } {
-  const h = sceneHeight(count);
-  const y = h - PAD_BOTTOM - i * NODE_DY;
-  const x = SCENE_W / 2 + 96 * Math.sin(phase * 1.35 + regionN * 0.9);
-  return { x: Math.round(x), y };
-}
-
-/** The home screen shows a window of the region around the player: the place behind him and what is next. */
-export function heroWindow(nodes: MapNode[], hereId: string | undefined, size = 4): { from: number; to: number } {
-  const i = Math.max(0, nodes.findIndex((x) => x.id === hereId));
-  const to = Math.min(nodes.length, Math.max(0, i - 1) + size);
-  return { from: Math.max(0, to - size), to };
 }

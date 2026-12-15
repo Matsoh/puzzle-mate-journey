@@ -1,0 +1,152 @@
+import { describe, expect, it } from "vitest";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { CLASSES } from "./curriculum";
+import { OPPONENTS } from "./opponents";
+import { DEFAULT_PROGRESS, type Progress } from "./progress";
+import { emptyRivals, spawnWild } from "./rivals";
+import { emptyTourState } from "./tour";
+import { destinations } from "./village";
+import { GOAL, ROUTES, actionOf, allCards, challengers, levels, snapshot, todayCards, worldCtx, type GameInput } from "./world-game";
+
+const DAY = "2026-12-15"; // a Tuesday
+const T = 1_800_000_000_000;
+const input = (over: Partial<GameInput> = {}, p: Partial<Progress> = {}): GameInput => ({
+  day: DAY, p: { ...DEFAULT_PROGRESS, rating: 1520, ...p }, rivals: emptyRivals(), tour: emptyTourState(), tournamentDate: null, repertoire: [], ...over,
+});
+
+describe("everything is reachable from the world", () => {
+  it("has a route file for every destination", () => {
+    for (const path of Object.values(ROUTES)) expect(existsSync(`src/routes${path}.tsx`), path).toBe(true);
+  });
+
+  it("leads to every page of the game that a player opens from a menu", () => {
+    // Pages reached from inside another page (a game, a training game, a live game, a friend's profile) and the sign-in pages are not places.
+    const inner = new Set(["__root", "index", "parti", "treningsparti", "live.$gameId", "spiller.$id", "innlogging", "tilbakestill-passord"]);
+    const pages = readdirSync("src/routes").filter((f) => f.endsWith(".tsx")).map((f) => f.replace(/\.tsx$/, "")).filter((f) => !inner.has(f));
+    const reachable = new Set(Object.values(ROUTES).map((r) => r.slice(1)));
+    expect(pages.filter((f) => !reachable.has(f))).toEqual([]);
+  });
+
+  it("gives every card an action, and every route a card somewhere", () => {
+    const i = input();
+    const s = snapshot(i);
+    const seen = new Set<string>();
+    for (const card of allCards(s)) {
+      const a = actionOf(card.id, i);
+      expect(a.type, card.id).not.toBe("none");
+      if (a.type === "go") seen.add(a.to);
+    }
+    expect([...new Set(Object.values(ROUTES))].filter((r) => !seen.has(r))).toEqual([]);
+  });
+
+  it("ignores ids the world did not hand out", () => {
+    const i = input();
+    for (const id of ["go:admin", "go:", "enc:nope", "shadow:9", "shadow:x", "quest:other", "javascript:alert(1)", ""]) {
+      expect(actionOf(id, i), id).toEqual({ type: "none" });
+    }
+  });
+});
+
+describe("the HUD", () => {
+  it("shows the road to 2000 from the same numbers as the rest of the game", () => {
+    const s = snapshot(input({}, { rating: 1612, coins: 42, schoolClass: 2 }));
+    expect(s.hud).toMatchObject({ rating: 1612, goal: GOAL, level: 2, levelName: "Gaffelskogen", coins: 42, questsTotal: 3, chestReady: true });
+    expect(s.hud.motto).toBe(CLASSES[1]!.motto);
+  });
+
+  it("keeps a graduate in the last level", () => {
+    expect(snapshot(input({}, { schoolClass: 8, rating: 2010 })).hud).toMatchObject({ level: 7, levelName: "Mesterborgen" });
+  });
+});
+
+describe("today on the square", () => {
+  it("lists the three quests, the chest and the school day", () => {
+    const cards = todayCards(input());
+    expect(cards.map((c) => c.id)).toEqual(["quest:puzzles", "quest:game", "quest:win", "chest", "go:school"]);
+    expect(cards.find((c) => c.id === "chest")).toMatchObject({ tone: "gold" });
+  });
+
+  it("marks the chest as opened and stops offering it", () => {
+    const i = input({}, { chests: { [DAY]: 35 } });
+    expect(todayCards(i).find((c) => c.id === "chest")).toMatchObject({ tone: "done" });
+    expect(actionOf("chest", i)).toEqual({ type: "none" });
+    expect(snapshot(i).hud.chestReady).toBe(false);
+  });
+});
+
+describe("challengers in the level", () => {
+  it("always has the next gym leader and Skyggen of the level he stands in", () => {
+    const i = input();
+    const ch = challengers(i);
+    expect(ch.map((c) => c.kind)).toEqual(["gym", "shadow"]);
+    expect(ch[0]).toMatchObject({ id: `gym:${OPPONENTS[0]!.id}`, name: OPPONENTS[0]!.name, secret: false });
+    expect(actionOf(ch[0]!.id, i)).toEqual({ type: "go", to: "/stigen", boss: OPPONENTS[0]!.id });
+    expect(actionOf(ch[1]!.id, i)).toEqual({ type: "sheet", sheet: "shadow", arg: "1" });
+  });
+
+  it("puts a mysterious player first, without giving away who it is", () => {
+    const rivals = spawnWild(emptyRivals(), 1520, DAY, T);
+    expect(rivals.encounters).toHaveLength(1);
+    const i = input({ rivals });
+    const first = challengers(i)[0]!;
+    expect(first).toMatchObject({ kind: "rival", name: "En mystisk spiller", secret: true });
+    expect(first.sub).not.toMatch(/\d{4}/);
+    expect(actionOf(first.id, i)).toEqual({ type: "sheet", sheet: "encounter", arg: rivals.encounters[0]!.id });
+    expect(snapshot(i).hud.challengers).toBe(3);
+  });
+
+  it("forgets yesterday's challengers", () => {
+    const rivals = spawnWild(emptyRivals(), 1520, "2026-12-14", T);
+    expect(challengers(input({ rivals })).filter((c) => c.kind === "rival")).toEqual([]);
+  });
+
+  it("drops Skyggen from the list once it has fallen in this level", () => {
+    const rivals = { ...emptyRivals(), shadow: [1] };
+    expect(challengers(input({ rivals })).map((c) => c.kind)).toEqual(["gym"]);
+  });
+});
+
+describe("the seven levels", () => {
+  it("opens one level per school class and keeps the rest in fog", () => {
+    const view = levels(worldCtx(input({}, { schoolClass: 3 })));
+    expect(view.map((l) => l.state)).toEqual(["past", "past", "current", "next", "fog", "fog", "fog"]);
+    expect(view[6]).toMatchObject({ name: "Mesterborgen", to: GOAL });
+    expect(view.reduce((n, l) => n + l.gyms, 0)).toBeGreaterThan(0);
+  });
+
+  it("counts the gym leaders he has beaten in a level", () => {
+    const first = levels(worldCtx(input()))[0]!;
+    const beaten = levels(worldCtx(input({}, { beaten: [OPPONENTS[0]!.id] })))[0]!;
+    expect(beaten.gymsBeaten).toBe(first.gymsBeaten + 1);
+  });
+});
+
+describe("the 3D file keeps to the contract", () => {
+  const html = readFileSync("src/data/bondelandsbyen.html", "utf8");
+
+  it("draws what the host says and reports taps – it never routes on its own", () => {
+    expect(html).toContain("host.world()");
+    expect(html).toContain("host?.act?.(id)");
+    expect(html).toContain("window.goblinWorld=");
+  });
+
+  it("has no way back to the old menu or the old 2D map", () => {
+    expect(html).not.toMatch(/['"]classic['"]/);
+    expect(html).not.toContain("/kart");
+    expect(html).not.toContain("Vanlig meny");
+  });
+
+  it("only links to pages that exist", () => {
+    const paths = JSON.parse(/appPaths=(\{[^}]*\})/.exec(html)![1]!) as Record<string, string>;
+    for (const [key, path] of Object.entries(paths)) {
+      expect(existsSync(`src/routes${path}.tsx`), path).toBe(true);
+      expect((destinations as Record<string, string>)[key], key).toBe(path);
+    }
+  });
+
+  it("never pays more from the square than the save guard accepts", () => {
+    const cap = Number(/townKey='goblin\.mike\.town\.v1',cap=(\d+)/.exec(html)![1]);
+    expect(cap).toBeGreaterThan(0);
+    expect(cap).toBeLessThanOrEqual(80);
+  });
+});

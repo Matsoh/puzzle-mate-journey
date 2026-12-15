@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { signOutSafely, activateUser, activateLocalDev, isLocalDev, deactivate, decideImport, importDecided, importLegacy, legacySnapshot } from "@/lib/cloud-sync";
-import { AppShell } from "./AppShell";
+import { GameShell } from "./GameShell";
 import { OnlineHub } from "./OnlineHub";
 import { AuthScreen } from "./AuthScreen";
 import { Button } from "@/components/ui/button";
@@ -99,7 +99,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     <AuthScreen title="Goblin Chess"><p role="status" className="text-sm text-muted-foreground">Laster…</p></AuthScreen>
   );
   if (offer) return <ImportOffer offer={offer} onDone={() => setOffer(null)} />;
-  return <AppShell>{current.current && <OnlineHub uid={current.current} />}{children}</AppShell>;
+  return <GameShell>{current.current && <OnlineHub uid={current.current} />}{children}</GameShell>;
 }
 
 function ImportOffer({ offer, onDone }: { offer: { uid: string; snap: Record<string, unknown> }; onDone: () => void }) {

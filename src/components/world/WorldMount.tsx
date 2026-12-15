@@ -1,0 +1,96 @@
+import { useEffect, useRef } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { getClip } from "@/data/gotham";
+import { ENGINE_ELO_OFFSET, OPPONENTS, isUnlocked } from "@/lib/opponents";
+import { getProgress, updateProgress, useProgress } from "@/lib/progress";
+import { pendingRequests } from "@/lib/rivals";
+import { getRivals, useRivals } from "@/lib/rivals-store";
+import { destinations, isVillageHero, trainingElo, villageHeroOf, villagePort, withVillageHero } from "@/lib/village";
+import { liveSnapshot } from "@/lib/world-host";
+
+/** What the 3D file may call back into: `sync` after the player's numbers changed elsewhere, `pause` while a house is open. */
+type WorldWindow = Window & { goblinWorld?: { sync?: () => void; pause?: (on: boolean) => void } };
+type WorldFrame = HTMLIFrameElement & { goblinVillage?: unknown };
+
+function profile() {
+  const p = getProgress();
+  const next = OPPONENTS.find((o, i) => isUnlocked(i, p.beaten) && !p.beaten.includes(o.id));
+  return { hero: villageHeroOf(p), rating: p.rating, cls: p.schoolClass, beaten: p.beaten.length, next: next?.name ?? "", requests: pendingRequests(getRivals()).length };
+}
+
+/**
+ * The 3D world, mounted once for the whole game. It stays alive while a house
+ * (a page) is open on top of it, so walking back out is instant and Mike
+ * stands where he was left. All rules come through the host port: the world
+ * asks `world()` what to show and calls `act(id)` when something is tapped.
+ */
+export function WorldMount({ active, act, onFail }: { active: boolean; act: (id: string) => void; onFail: () => void }) {
+  const frame = useRef<WorldFrame>(null);
+  const navigate = useNavigate();
+  const actRef = useRef(act);
+  actRef.current = act;
+  const failRef = useRef(onFail);
+  failRef.current = onFail;
+
+  useEffect(() => {
+    const el = frame.current;
+    if (!el) return;
+    let alive = true;
+    const port = villagePort(getProgress, updateProgress, (key) => {
+      if (Object.hasOwn(destinations, key)) void navigate({ to: destinations[key] });
+    });
+    el.goblinVillage = {
+      ...port,
+      profile,
+      /** Everything the world shows that comes from the game's rules (see src/lib/world-game.ts). */
+      world: () => liveSnapshot(),
+      /** The 3D scene could not start or lost its graphics context: show the plain list instead. */
+      failed: () => { if (alive) failRef.current(); },
+      /** A tap on a card, a challenger or the chest. Unknown ids do nothing. */
+      act: (id: unknown) => { if (alive && typeof id === "string") actRef.current(id); },
+      chooseHero(id: unknown) {
+        if (!alive || !isVillageHero(id)) return false;
+        updateProgress((p) => withVillageHero(p, id));
+        return villageHeroOf(getProgress()) === id;
+      },
+      watch(id: string) {
+        const clip = getClip(id);
+        if (alive && clip && clip.cls <= getProgress().schoolClass) void navigate({ to: "/kino", search: { klipp: clip.id } });
+      },
+      async reply(fen: string, level: number) {
+        const [{ botMove }, { getEngine }, { maiaInit }] = await Promise.all([import("@/lib/bot"), import("@/lib/engine"), import("@/lib/maia")]);
+        if (!alive) throw Error("Landsbyen er lukket");
+        const rating = getProgress().rating;
+        const elo = trainingElo(rating, level);
+        maiaInit();
+        await getEngine().setStrength(elo + ENGINE_ELO_OFFSET);
+        if (!alive) throw Error("Partiet er avsluttet");
+        return botMove(fen, elo, rating, 370);
+      },
+    };
+    // Same-origin srcdoc. No browser-wide message listener or anonymous progress imports.
+    import("../../data/bondelandsbyen.html?raw").then(({ default: html }) => { if (alive) el.srcdoc = html; }).catch(() => { if (alive) failRef.current(); });
+    // A scene that never comes up at all (blocked script, broken file) must not lock the player out either.
+    const watchdog = window.setTimeout(() => {
+      try { if (alive && !el.contentDocument?.querySelector("canvas")) failRef.current(); } catch { if (alive) failRef.current(); }
+    }, 20_000);
+    return () => { alive = false; window.clearTimeout(watchdog); delete el.goblinVillage; };
+  }, [navigate]);
+
+  // Coins, rating, class, quests and post change in the houses: tell the world, so its HUD and its own saves never work from old numbers.
+  const p = useProgress();
+  const rivals = useRivals();
+  useEffect(() => {
+    try { (frame.current?.contentWindow as WorldWindow | null)?.goblinWorld?.sync?.(); } catch { /* the world is still loading */ }
+  }, [p.coins, p.rating, p.schoolClass, p.villageHero, p.xp, p.chests, p.daily, p.dayStats, rivals.encounters, rivals.notes, rivals.shadow, active]);
+  useEffect(() => {
+    try { (frame.current?.contentWindow as WorldWindow | null)?.goblinWorld?.pause?.(!active); } catch { /* the world is still loading */ }
+    if (active) frame.current?.focus({ preventScroll: true });
+  }, [active]);
+
+  return (
+    <section aria-label="Verden" aria-hidden={!active} className={`game-world${active ? "" : " is-away"}`}>
+      <iframe title="Goblin Chess – verden" ref={frame} allowFullScreen tabIndex={active ? 0 : -1} className="block h-full w-full border-0" />
+    </section>
+  );
+}

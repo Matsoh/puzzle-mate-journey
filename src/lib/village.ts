@@ -24,10 +24,10 @@ export function withVillageHero<P extends HeroProfile>(p: P, id: unknown): P {
 export const destinations = {
   school: "/trener", major: "/turnering", ranked: "/stigen", free: "/fritt",
   film: "/kino", puzzles: "/pusler", friends: "/venner", rivals: "/rivaler",
-  world: "/kart", avatar: "/avatar", mike: "/mike", mygames: "/partier",
+  avatar: "/avatar", mike: "/mike", mygames: "/partier",
   stats: "/fremgang", collection: "/samling",
 } as const;
-export type Destination = keyof typeof destinations | "classic";
+export type Destination = keyof typeof destinations;
 export type VillageProfile = { coins: number; village?: Record<string, string> };
 
 function checkKey(key: string) {

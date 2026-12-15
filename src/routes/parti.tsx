@@ -38,6 +38,7 @@ import { boardIntro, isTourOpponent, myBoard, ROUNDS } from "@/lib/tour";
 import { getTour, recordTourResult, useTour } from "@/lib/tour-store";
 import { Trophy, Map as MapIcon, UserPlus } from "lucide-react";
 import { PERSONAS, winBonus, gamesOf, h2h, isRivalOpponent, isShadowOpponent, rivalDef, rivalIntro, rivalOpponent, shadowIntro, shadowOpponent, shadowRegion } from "@/lib/rivals";
+import { winCoins } from "@/lib/economy";
 import { answerRequest, getRivals, recordRivalGame, recordShadowWin, useRivals } from "@/lib/rivals-store";
 import { regionOf } from "@/lib/world";
 import { celebrate } from "@/lib/celebrate";
@@ -69,7 +70,7 @@ export const Route = createFileRoute("/parti")({
 });
 
 type Outcome = "win" | "loss" | "draw";
-type Reward = { xp: number; ratingBefore: number; ratingAfter: number; badges: Badge[]; levelUp: boolean };
+type Reward = { xp: number; coins: number; ratingBefore: number; ratingAfter: number; badges: Badge[]; levelUp: boolean };
 
 
 function fmtClock(ms: number) {
@@ -144,9 +145,12 @@ function Game() {
         // One-time bonuses: the first win over a rival, and Skyggen falling in a region.
         const bonus = winBonus(p0.credits, oppId, outcome);
         if (bonus) gained += bonus.xp;
+        // Coins for beating a worthy opponent (first wins of the day; gym leaders pay a bonus once).
+        const coinsWon = winCoins(p0, today(), { outcome, oppElo: engineElo, firstBeat: !!firstBeat }) + (bonus?.coins ?? 0);
         let p = {
           ...p0,
-          ...(bonus ? { credits: { ...p0.credits, [bonus.id]: bonus.xp }, coins: p0.coins + bonus.coins } : {}),
+          ...(bonus ? { credits: { ...p0.credits, [bonus.id]: bonus.xp } } : {}),
+          coins: p0.coins + coinsWon,
           xp: p0.xp + gained,
           games: p0.games + 1,
           wins: p0.wins + (outcome === "win" ? 1 : 0),
@@ -158,7 +162,7 @@ function Game() {
         p = withDayGame(withHistoryPoint(markActive(p)), today(), outcome === "win");
         p = withAppGame(p, { id: `app:${Date.now()}`, source: "app", opponent: opponent ? `${opponent.name}${tourGame ? " (turnering)" : isRival ? " (rival)" : ""}` : `Stockfish ${engineElo}`, opponentRating: engineElo, player, result: outcome, moves: game.current.history(), timeClass: tcCfg ? tcClass(tcCfg[0], tcCfg[1]) : "none" });
         const b = applyBadges(p);
-        rw = { xp: gained, ratingBefore: p0.rating, ratingAfter: p.rating, badges: b.earned, levelUp: levelFromXp(p.xp).level > before };
+        rw = { xp: gained, coins: coinsWon, ratingBefore: p0.rating, ratingAfter: p.rating, badges: b.earned, levelUp: levelFromXp(p.xp).level > before };
         celebrateDiff(p0, b.progress);
         celebrateBadges(b.earned);
         return b.progress;
@@ -444,6 +448,7 @@ function Game() {
                 {reward && (
                   <div className="flex flex-wrap justify-center gap-2 pt-2">
                     <span className="chip text-accent">+{reward.xp} XP</span>
+                    {reward.coins > 0 && <span className="chip text-gold" data-testid="coins-won">+{reward.coins} 🪙</span>}
                     <span className="chip">
                       <TrendingUp className="size-3" /> {reward.ratingBefore} → {reward.ratingAfter} ({reward.ratingAfter >= reward.ratingBefore ? "+" : ""}
                       {reward.ratingAfter - reward.ratingBefore})
@@ -474,7 +479,7 @@ function Game() {
               {isTour ? (
                 <Link to="/turnering" className="btn-game btn-primary w-full"><Trophy /> Til turneringen – se de andre bordene</Link>
               ) : offMap ? (
-                <Link to="/" className="btn-game btn-primary w-full" data-testid="to-map"><MapIcon /> Tilbake til kartet</Link>
+                <Link to="/" className="btn-game btn-primary w-full" data-testid="to-map"><MapIcon /> Tilbake til landsbyen</Link>
               ) : (
                 <div className="grid grid-cols-2 gap-3">
                   <Button variant="outline" className="" onClick={() => window.location.reload()}><RotateCcw /> Omkamp</Button>
@@ -500,11 +505,11 @@ function Game() {
               {isTour ? (
                 <Link to="/turnering" className="btn-game btn-primary w-full"><Trophy /> Til turneringen</Link>
               ) : offMap ? (
-                <Link to="/" className="btn-game btn-primary w-full"><MapIcon /> Tilbake til kartet</Link>
+                <Link to="/" className="btn-game btn-primary w-full"><MapIcon /> Tilbake til landsbyen</Link>
               ) : (
                 <div className="grid grid-cols-2 gap-3">
                   <Button variant="outline" className="" onClick={() => window.location.reload()}><RotateCcw /> Ny kamp</Button>
-                  <Link to="/" className="btn-game btn-ghost"><House /> Oversikt</Link>
+                  <Link to="/" className="btn-game btn-ghost"><House /> Landsbyen</Link>
                 </div>
               )}
             </>

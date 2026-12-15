@@ -414,6 +414,36 @@ dialog .action{width:100%;margin-top:18px}
 @media(max-height:475px){#heroPanel{padding:12px 19px}#heroPanel h2{font-size:23px;margin-bottom:9px}#heroPanel .eyebrow{display:none}#heroPanel p{font-size:12px;margin-top:9px}.heroChoice img{width:min(95%,32dvh)}.heroChoice{padding:8px 5px 12px}.heroChoice strong{margin:2px 0 5px;font-size:20px}.heroChoice:after{left:22%}}
 @media(prefers-reduced-motion:reduce){.heroChoice img{transition:none;transform:none!important}}
 
+
+/* HOST WORLD v2 · kort, utfordrere og kiste som kommer fra spillets regler (host.world()). */
+#townNav{display:none!important}
+#roadToday{color:#ffdc91!important;font-weight:650}#roadToday:empty{display:none}
+.placeCard.tone-gold{border-color:#ffcf7066}
+.placeCard.tone-alert{border-color:#ff9c8a;background:#ff5a4a17}
+.placeCard.tone-done{opacity:.66}
+.placeCard .badge{flex:none;margin-left:auto;min-width:24px;height:24px;padding:0 7px;border-radius:12px;display:grid;place-items:center;background:#ff4d3d;color:#fff;font-size:13px;font-weight:800}
+.placeCard .chev{margin-left:auto}
+.placeCard[data-act]{margin-top:8px}
+.placeCard .who{flex:none;width:44px;height:44px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:#1c2430;border:2px solid #ffcf3f;color:#ffdf96;font:700 20px Georgia}
+.placeCard .who img{width:100%;height:100%;object-fit:cover;object-position:top}
+.placeCard .who.secret{border-color:#b08cff;background:radial-gradient(circle at 50% 35%,#6a4bb5,#24163f)}
+.placeCard .who.secret img{filter:brightness(0);opacity:.82}
+.challenger{position:absolute;transform:translate(-50%,-100%);pointer-events:auto;display:grid;justify-items:center;gap:3px;padding:0;background:none;border:0;touch-action:manipulation}
+.challenger i,.challenger em{animation:challengerHop 1.2s ease-in-out infinite}
+/* button:active scales the button; anything placed with a transform must keep its place while pressed, or the tap lands beside it. */
+.challenger:active{transform:translate(-50%,-100%)}
+.pin:active,.townsperson:active{transform:translate(-50%,-50%)}
+.challenger i{display:block;width:var(--s,54px);height:var(--s,54px);border-radius:50%;overflow:hidden;border:3px solid #ffcf3f;background:#1c2430;box-shadow:0 8px 16px #0007}
+.challenger i img{display:block;width:100%;height:100%;object-fit:cover;object-position:top}
+.challenger.secret i,.challenger.shadow i{border-color:#b08cff;background:radial-gradient(circle at 50% 35%,#6a4bb5,#24163f)}
+.challenger.secret i img{filter:brightness(0);opacity:.82}
+.challenger.chest i{display:grid;place-items:center;border-color:#ffdc7e;background:radial-gradient(ellipse at 35% 24%,#fff1ac,#f7b135 63%);color:#7a4a10;font:700 calc(var(--s,54px)*.5) Georgia;font-style:normal}
+.challenger.chest i:before{content:"◈"}
+.challenger em{position:absolute;top:-9px;right:-5px;display:grid;place-items:center;width:23px;height:23px;border-radius:50%;background:#ff3b30;color:#fff;font:900 15px/1 system-ui;font-style:normal;box-shadow:0 2px 6px #0008}
+.challenger.chest em,.challenger.gate em{display:none}
+.challenger span{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 9px;border-radius:12px;background:#0c282ff0;border:1px solid #ffda8d88;color:#ffe9b8;font-size:12px;font-weight:650}
+.challenger:hover i,.challenger:focus-visible i{box-shadow:0 0 0 3px #fff,0 8px 16px #0007}
+@keyframes challengerHop{0%,100%{translate:0 0}50%{translate:0 -7px}}
 </style>
 <body>
 <canvas id="scene" tabindex="0" aria-label="Goblin Chess i 3D. Bruk piltastene for å gå."></canvas>
@@ -432,7 +462,7 @@ dialog .action{width:100%;margin-top:18px}
 <button class="round" id="info" aria-label="Slik spiller du" title="Slik spiller du"><svg viewBox="0 0 24 24"><path d="M8 8a4 4 0 1 1 6 3.5Q12 12.5 12 15M12 19v.35" stroke-width="2.4"/></svg></button>
 <button class="round" id="expand" aria-label="Fullskjerm" title="Fullskjerm"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></button>
 </div>
-<button id="road" title="Rating, klassetrinn og verdenskart" hidden><strong>Veien til 2000 Elo</strong><span id="roadValue"></span><b>♛</b><i id="roadTrack"><i id="roadFill"></i></i></button>
+<button id="road" title="Rating, klassetrinn og verdenskart" hidden><strong>Veien til 2000 Elo</strong><span id="roadValue"></span><span id="roadToday"></span><b>♛</b><i id="roadTrack"><i id="roadFill"></i></i></button>
 <button id="quest" class="glass" title="Vis veien"><span class="line"><span class="eyebrow" id="counter">Skogens tre segl</span><span id="seals"><i></i><i></i><i></i></span></span><span id="goal"></span></button>
 <button id="target" aria-label="Gå til målet"></button>
 <div class="bottom"><span><kbd>W A S D</kbd> Gå</span><span><kbd>↔</kbd> Dra for å se deg rundt</span><span><kbd>⎵</kbd> Hopp</span></div>
@@ -2808,15 +2838,16 @@ function finishPuzzle(){
  if(!practice){
   progress.done=max(progress.done,idx+1);state.solved=progress.done;sendInvitation();state.magic=2;state.idle=3;
  }
+ const firstSolve=campus?!(town.learned&(1<<idx)):!practice;
  if(campus){town.learned|=1<<idx;town.lastClass=idx}
- const earned=earn(10,1<<idx);storeTown();
+ const earned=firstSolve?earn(10,1<<idx):0;storeTown();
  saveProgress();refresh();paintBoard();$('actions').hidden=true;$('next').hidden=$('review').hidden=false;
  $('prompt').textContent=practice?'Godt løst!':[
   'Noe med to flammende haler venter på brua.','Det rumler i bakken. Hvem sover foran porten?','Porten er åpen. På den andre siden synger en hval.',
   'Måneharen kan se stjernene igjen.','Planeturet går igjen. Noe svever foran fyret!','Fyret lyser. Hvalen ser veien hjem!'
  ][idx];
  $('reply').textContent=lessons[idx][4];$('note').textContent='Løst'+(usedHint?' med hint':' uten hint');
- $('note').textContent+=earned?' · +'+earned+' mynter':town.earned>=cap?' · Dagens myntgrense er nådd':' · Allerede belønnet i dag';
+ $('note').textContent+=earned?' · +'+earned+' mynter':!firstSolve?' · Øving · Mynter får du første gang':town.earned>=cap?' · Dagens myntgrense er nådd':' · Allerede belønnet i dag';
  $('review').textContent='Se trekkene';$('next').textContent=campus?'Til Mike Skolen':practice?'Til stjerneboka':idx===2?'Gå gjennom porten':idx===5?'Se hvalen':'Tilbake til '+heroName();
  chime();
 }
@@ -3290,10 +3321,10 @@ function summaryGuest(i,unlocks){
  $('openGuests').onclick=folks
 }
 
-const appSite="https://puzzle-mate-journey.lovable.app",appPaths={"school":"/trener","major":"/turnering","ranked":"/stigen","free":"/fritt","film":"/kino","puzzles":"/pusler","friends":"/venner","rivals":"/rivaler","world":"/kart","avatar":"/avatar","mike":"/mike","mygames":"/partier","stats":"/fremgang","collection":"/samling"},roads=[{"n":1,"target":1550,"motto":"Heng ingenting.","name":"Bondelandsbyen"},{"n":2,"target":1620,"motto":"Sjekk alle slag.","name":"Gaffelskogen"},{"n":3,"target":1700,"motto":"Hvert trekk har en grunn.","name":"Bindingselva"},{"n":4,"target":1780,"motto":"Aktiv konge i sluttspillet.","name":"Kongeveien"},{"n":5,"target":1860,"motto":"Tårnet bak fribonden.","name":"Tårnklippene"},{"n":6,"target":1940,"motto":"Planen før trekket.","name":"Tåkefjellet"},{"n":7,"target":2000,"motto":"Spill som en 2000-spiller.","name":"Mesterborgen"}],films=[{"id":"op-basics","yt":"8IlJ3v8I4Z8","title":"Åpningsprinsippene","secs":531,"kind":"video","cls":1,"topics":["opening:general","strategy"]},{"id":"op-italian","yt":"hLFSufXxtuI","title":"Italiensk og Fried Liver","secs":602,"kind":"video","cls":1,"start":24,"end":626,"topics":["opening:italiensk"]},{"id":"op-italian-black","yt":"hLFSufXxtuI","title":"Italiensk med svart","secs":503,"kind":"video","cls":2,"start":626,"end":1129,"topics":["opening:italiensk"]},{"id":"op-carokann","yt":"rmbU97iftC8","title":"Caro-Kann på ti minutter","secs":566,"kind":"video","cls":1,"topics":["opening:carokann"]},{"id":"op-carokann-deep","yt":"ebfzL_GwiIE","title":"Knus med Caro-Kann (teori)","secs":918,"kind":"video","cls":3,"start":45,"end":963,"topics":["opening:carokann"]},{"id":"op-scotch","yt":"LdqbaqdHkPE","title":"Skotsk – åpningen for alle nivåer","secs":1016,"kind":"video","cls":3,"topics":["opening:skotsk"]},{"id":"op-french","yt":"5pec-u6PSvA","title":"Fransk på ti minutter","secs":579,"kind":"video","cls":3,"topics":["opening:fransk"]},{"id":"op-london","yt":"49H728S_VjM","title":"London-systemet på ti minutter","secs":618,"kind":"video","cls":4,"topics":["opening:london"]},{"id":"op-london-win","yt":"ECMMct_jnEM","title":"Vinn med London (teori)","secs":902,"kind":"video","cls":5,"start":40,"end":942,"topics":["opening:london"]},{"id":"op-elo","yt":"NFod-ozimmM","title":"Beste åpninger for din rating","secs":1208,"kind":"video","cls":4,"topics":["opening:general","opening:spansk"]},{"id":"op-sicilian","yt":"qM4e7g2RukI","title":"Siciliansk på ti minutter","secs":576,"kind":"video","cls":3,"topics":["opening:siciliansk"]},{"id":"op-qg","yt":"mtsabsZ4wG4","title":"Dronninggambit","secs":875,"kind":"video","cls":3,"topics":["opening:qgd"]},{"id":"op-slav","yt":"cs54KXnGc-0","title":"Slavisk på ti minutter","secs":439,"kind":"video","cls":3,"topics":["opening:slavisk"]},{"id":"op-study","yt":"6IegDENuxU4","title":"Slik lærer du åpninger","secs":1361,"kind":"video","cls":2,"topics":["opening:general","mindset"]},{"id":"mate-patterns","yt":"iBZLU1FXhcI","title":"6 mattmønstre du må kunne","secs":702,"kind":"video","cls":1,"start":30,"end":732,"topics":["tactic:mateIn2"]},{"id":"mate-patterns-2","yt":"iBZLU1FXhcI","title":"Mattmønstre del 2","secs":573,"kind":"video","cls":2,"start":732,"end":1305,"topics":["tactic:mateIn2"]},{"id":"calc","yt":"9Ga9dP3bvN8","title":"Slik regner du","secs":876,"kind":"video","cls":2,"start":63,"end":939,"topics":["tactic:fork","tactic:defensiveMove","strategy"]},{"id":"stop-losing","yt":"sdDPtk_Uz_A","title":"Trikset som stopper tapene","secs":1381,"kind":"video","cls":1,"topics":["tactic:defensiveMove","mindset"]},{"id":"defend","yt":"hF7JCxBRPxY","title":"Slik forsvarer du deg","secs":447,"kind":"video","cls":1,"topics":["tactic:defensiveMove"]},{"id":"mistakes","yt":"SXrKRA_KZ5k","title":"De 7 vanligste feilene","secs":1019,"kind":"video","cls":2,"start":42,"end":1061,"topics":["mindset","tactic:defensiveMove"]},{"id":"mistakes-2","yt":"SXrKRA_KZ5k","title":"Feil 4–7: samme feil, tid og tilt","secs":1175,"kind":"video","cls":3,"start":1061,"end":2236,"topics":["mindset"]},{"id":"attack-king","yt":"fvNxQBrx86I","title":"Angrip kongen: pluss-to-regelen","secs":426,"kind":"video","cls":3,"topics":["strategy","tactic:mateIn2"]},{"id":"eg-kp","yt":"mCsc24k-Q8M","title":"Konge og bonde: kvadratet og opposisjon","secs":482,"kind":"video","cls":1,"start":45,"end":527,"topics":["endgame:kp-win","endgame:kp-draw","tactic:pawnEndgame"]},{"id":"eg-kp-2","yt":"mCsc24k-Q8M","title":"Konge og bonde: utflanking og skulder","secs":747,"kind":"video","cls":4,"start":527,"end":1274,"topics":["endgame:kp-win","tactic:pawnEndgame"]},{"id":"eg-philidor","yt":"JMZJ9P2Hnq0","title":"Tårnsluttspill: Philidor","secs":343,"kind":"video","cls":4,"start":34,"end":377,"topics":["endgame:kr","tactic:rookEndgame"]},{"id":"eg-lucena","yt":"JMZJ9P2Hnq0","title":"Tårnsluttspill: Lucena","secs":305,"kind":"video","cls":5,"start":377,"end":682,"topics":["endgame:lucena","tactic:rookEndgame"]},{"id":"eg-rook-more","yt":"JMZJ9P2Hnq0","title":"Tårnsluttspill: Vancura og kortsiden","secs":698,"kind":"video","cls":6,"start":682,"end":1380,"topics":["endgame:lucena","tactic:rookEndgame"]},{"id":"eg-queen-pawn","yt":"2q-TjB6YYRI","title":"Dronning mot bonde","secs":1290,"kind":"video","cls":3,"topics":["endgame:kq","tactic:pawnEndgame"]},{"id":"eg-magnus","yt":"IvxhIozo_zo","title":"Sluttspill som Magnus","secs":2058,"kind":"video","cls":5,"topics":["strategy","tactic:rookEndgame"]},{"id":"eg-pawn-mid","yt":"h58-sBkPQt8","title":"Bønder i midtspillet","secs":940,"kind":"video","cls":3,"topics":["strategy","tactic:advancedPawn"]},{"id":"game-opera","yt":"rzGTG04u1gs","title":"Operapartiet – Morphy 1858","secs":945,"kind":"video","cls":1,"topics":["game:opera"]},{"id":"game-immortal","yt":"LzmSy2N5GaQ","title":"Det udødelige partiet – 1851","secs":482,"kind":"video","cls":1,"start":448,"end":930,"topics":["game:immortal"]},{"id":"game-evergreen","yt":"LzmSy2N5GaQ","title":"Evergreen-partiet – 1852","secs":380,"kind":"video","cls":1,"start":930,"end":1310,"topics":["game:evergreen"]},{"id":"game-morphy-5","yt":"LzmSy2N5GaQ","title":"Morphy i «5 partier du må kunne»","secs":414,"kind":"video","cls":1,"start":34,"end":448,"topics":["game:opera","game:reti-tartakower"]},{"id":"game-fischer","yt":"MRoTJntvv_8","title":"Fischer – århundrets parti","secs":990,"kind":"video","cls":4,"topics":["game:reti-tartakower","strategy"]},{"id":"game-magnus","yt":"fKRQT5-wAmg","title":"Magnus Carlsens beste parti","secs":1070,"kind":"video","cls":5,"topics":["strategy"]},{"id":"concepts","yt":"amrehhj6WDg","title":"30 enkle sjakkideer","secs":1085,"kind":"video","cls":2,"topics":["strategy","tactic:quietMove"]},{"id":"pawn-structures","yt":"yAnNQY2Ac6w","title":"5 bondestrukturer du bør kunne","secs":1378,"kind":"video","cls":5,"topics":["strategy","tactic:advancedPawn"]},{"id":"analyze","yt":"ylpAHvPlafc","title":"Slik analyserer du partiene dine","secs":1979,"kind":"video","cls":3,"topics":["mindset"]},{"id":"time","yt":"d_K8Xe3obMM","title":"Tidsbruk","secs":1645,"kind":"video","cls":2,"topics":["mindset"]},{"id":"tournaments","yt":"dZhiRvaM8N0","title":"Slik spiller du turneringer","secs":1810,"kind":"video","cls":1,"topics":["mindset"]},{"id":"reach-1500","yt":"qF6EEeZx4vA","title":"Vil du nå 1500?","secs":2602,"kind":"video","cls":1,"topics":["mindset","strategy"]},{"id":"s-fork","yt":"QhjJL41Wz9Y","title":"Gaffelen","secs":32,"kind":"short","cls":1,"topics":["tactic:fork","fun"]},{"id":"s-royal-fork","yt":"egvK9zLfps4","title":"Den kongelige gaffelen","secs":27,"kind":"short","cls":1,"topics":["tactic:fork","fun"]},{"id":"s-family-fork","yt":"CLP75ytZKMU","title":"Familiegaffelen","secs":56,"kind":"short","cls":1,"topics":["tactic:fork","fun"]},{"id":"s-pin","yt":"smNbsgnMCrY","title":"Bindingen","secs":35,"kind":"short","cls":1,"topics":["tactic:pin","fun"]},{"id":"s-smothered","yt":"mMxWEVVoXVs","title":"Kvelermatt","secs":33,"kind":"short","cls":1,"topics":["tactic:mateIn2","fun"]},{"id":"s-mate4","yt":"1Mn2Kb4QQe8","title":"Matt i fire trekk","secs":40,"kind":"short","cls":1,"topics":["tactic:mateIn2","fun"]},{"id":"s-rook-mate","yt":"zOvaUJdtYTc","title":"Matt med tårn","secs":37,"kind":"short","cls":1,"topics":["endgame:kr","fun"]},{"id":"s-queen-mate","yt":"Ac3nci8dG0k","title":"Matt med dronning","secs":26,"kind":"short","cls":1,"topics":["endgame:kq","fun"]},{"id":"s-philidor","yt":"VgFtUtDtcbk","title":"Philidor-trikset","secs":29,"kind":"short","cls":1,"topics":["endgame:kr","tactic:rookEndgame","fun"]},{"id":"s-queen-blunders","yt":"TGHdpnPleUU","title":"6 dronningtabber","secs":21,"kind":"short","cls":1,"topics":["tactic:defensiveMove","fun"]},{"id":"s-piece-value","yt":"_EA5ybp2NyU","title":"Brikkeverdi","secs":26,"kind":"short","cls":1,"topics":["strategy","fun"]},{"id":"s-greek-gift","yt":"muPh6O8jnQE","title":"Det greske offeret","secs":34,"kind":"short","cls":1,"topics":["tactic:mateIn2","fun"]},{"id":"s-pawn-structure","yt":"q4BfsSWMqLE","title":"Bondestruktur","secs":32,"kind":"short","cls":1,"topics":["strategy","fun"]},{"id":"s-trap","yt":"kLbvupI26-A","title":"Enkel felle","secs":36,"kind":"short","cls":1,"topics":["opening:general","fun"]},{"id":"s-stop-trick","yt":"baLYalPxhmI","title":"Stopp dette trikset","secs":34,"kind":"short","cls":1,"topics":["tactic:defensiveMove","fun"]},{"id":"s-8-moves","yt":"uZqud7iFPbs","title":"Vinn på 8 trekk","secs":56,"kind":"short","cls":1,"topics":["opening:general","fun"]},{"id":"s-rules","yt":"H9uorTYadL8","title":"5 hemmelige regler","secs":35,"kind":"short","cls":1,"topics":["strategy","fun"]},{"id":"s-greatest-move","yt":"zJ5VLF40OZY","title":"Tidenes beste trekk","secs":55,"kind":"short","cls":1,"topics":["game:immortal","fun"]},{"id":"s-knight-bishop","yt":"zxor6gl43e4","title":"Springer eller løper?","secs":29,"kind":"short","cls":1,"topics":["strategy","fun"]},{"id":"s-magnus-sees","yt":"pjry717mnuw","title":"Magnus ser alt","secs":45,"kind":"short","cls":1,"topics":["fun"]},{"id":"s-skill","yt":"OVsyDJ3hgKM","title":"Den viktigste ferdigheten","secs":35,"kind":"short","cls":1,"topics":["mindset","fun"]}];
+const appSite="https://puzzle-mate-journey.lovable.app",appPaths={"school":"/trener","major":"/turnering","ranked":"/stigen","free":"/fritt","film":"/kino","puzzles":"/pusler","friends":"/venner","rivals":"/rivaler","avatar":"/avatar","mike":"/mike","mygames":"/partier","stats":"/fremgang","collection":"/samling"},roads=[{"n":1,"target":1550,"motto":"Heng ingenting.","name":"Bondelandsbyen"},{"n":2,"target":1620,"motto":"Sjekk alle slag.","name":"Gaffelskogen"},{"n":3,"target":1700,"motto":"Hvert trekk har en grunn.","name":"Bindingselva"},{"n":4,"target":1780,"motto":"Aktiv konge i sluttspillet.","name":"Kongeveien"},{"n":5,"target":1860,"motto":"Tårnet bak fribonden.","name":"Tårnklippene"},{"n":6,"target":1940,"motto":"Planen før trekket.","name":"Tåkefjellet"},{"n":7,"target":2000,"motto":"Spill som en 2000-spiller.","name":"Mesterborgen"}],films=[{"id":"op-basics","yt":"8IlJ3v8I4Z8","title":"Åpningsprinsippene","secs":531,"kind":"video","cls":1,"topics":["opening:general","strategy"]},{"id":"op-italian","yt":"hLFSufXxtuI","title":"Italiensk og Fried Liver","secs":602,"kind":"video","cls":1,"start":24,"end":626,"topics":["opening:italiensk"]},{"id":"op-italian-black","yt":"hLFSufXxtuI","title":"Italiensk med svart","secs":503,"kind":"video","cls":2,"start":626,"end":1129,"topics":["opening:italiensk"]},{"id":"op-carokann","yt":"rmbU97iftC8","title":"Caro-Kann på ti minutter","secs":566,"kind":"video","cls":1,"topics":["opening:carokann"]},{"id":"op-carokann-deep","yt":"ebfzL_GwiIE","title":"Knus med Caro-Kann (teori)","secs":918,"kind":"video","cls":3,"start":45,"end":963,"topics":["opening:carokann"]},{"id":"op-scotch","yt":"LdqbaqdHkPE","title":"Skotsk – åpningen for alle nivåer","secs":1016,"kind":"video","cls":3,"topics":["opening:skotsk"]},{"id":"op-french","yt":"5pec-u6PSvA","title":"Fransk på ti minutter","secs":579,"kind":"video","cls":3,"topics":["opening:fransk"]},{"id":"op-london","yt":"49H728S_VjM","title":"London-systemet på ti minutter","secs":618,"kind":"video","cls":4,"topics":["opening:london"]},{"id":"op-london-win","yt":"ECMMct_jnEM","title":"Vinn med London (teori)","secs":902,"kind":"video","cls":5,"start":40,"end":942,"topics":["opening:london"]},{"id":"op-elo","yt":"NFod-ozimmM","title":"Beste åpninger for din rating","secs":1208,"kind":"video","cls":4,"topics":["opening:general","opening:spansk"]},{"id":"op-sicilian","yt":"qM4e7g2RukI","title":"Siciliansk på ti minutter","secs":576,"kind":"video","cls":3,"topics":["opening:siciliansk"]},{"id":"op-qg","yt":"mtsabsZ4wG4","title":"Dronninggambit","secs":875,"kind":"video","cls":3,"topics":["opening:qgd"]},{"id":"op-slav","yt":"cs54KXnGc-0","title":"Slavisk på ti minutter","secs":439,"kind":"video","cls":3,"topics":["opening:slavisk"]},{"id":"op-study","yt":"6IegDENuxU4","title":"Slik lærer du åpninger","secs":1361,"kind":"video","cls":2,"topics":["opening:general","mindset"]},{"id":"mate-patterns","yt":"iBZLU1FXhcI","title":"6 mattmønstre du må kunne","secs":702,"kind":"video","cls":1,"start":30,"end":732,"topics":["tactic:mateIn2"]},{"id":"mate-patterns-2","yt":"iBZLU1FXhcI","title":"Mattmønstre del 2","secs":573,"kind":"video","cls":2,"start":732,"end":1305,"topics":["tactic:mateIn2"]},{"id":"calc","yt":"9Ga9dP3bvN8","title":"Slik regner du","secs":876,"kind":"video","cls":2,"start":63,"end":939,"topics":["tactic:fork","tactic:defensiveMove","strategy"]},{"id":"stop-losing","yt":"sdDPtk_Uz_A","title":"Trikset som stopper tapene","secs":1381,"kind":"video","cls":1,"topics":["tactic:defensiveMove","mindset"]},{"id":"defend","yt":"hF7JCxBRPxY","title":"Slik forsvarer du deg","secs":447,"kind":"video","cls":1,"topics":["tactic:defensiveMove"]},{"id":"mistakes","yt":"SXrKRA_KZ5k","title":"De 7 vanligste feilene","secs":1019,"kind":"video","cls":2,"start":42,"end":1061,"topics":["mindset","tactic:defensiveMove"]},{"id":"mistakes-2","yt":"SXrKRA_KZ5k","title":"Feil 4–7: samme feil, tid og tilt","secs":1175,"kind":"video","cls":3,"start":1061,"end":2236,"topics":["mindset"]},{"id":"attack-king","yt":"fvNxQBrx86I","title":"Angrip kongen: pluss-to-regelen","secs":426,"kind":"video","cls":3,"topics":["strategy","tactic:mateIn2"]},{"id":"eg-kp","yt":"mCsc24k-Q8M","title":"Konge og bonde: kvadratet og opposisjon","secs":482,"kind":"video","cls":1,"start":45,"end":527,"topics":["endgame:kp-win","endgame:kp-draw","tactic:pawnEndgame"]},{"id":"eg-kp-2","yt":"mCsc24k-Q8M","title":"Konge og bonde: utflanking og skulder","secs":747,"kind":"video","cls":4,"start":527,"end":1274,"topics":["endgame:kp-win","tactic:pawnEndgame"]},{"id":"eg-philidor","yt":"JMZJ9P2Hnq0","title":"Tårnsluttspill: Philidor","secs":343,"kind":"video","cls":4,"start":34,"end":377,"topics":["endgame:kr","tactic:rookEndgame"]},{"id":"eg-lucena","yt":"JMZJ9P2Hnq0","title":"Tårnsluttspill: Lucena","secs":305,"kind":"video","cls":5,"start":377,"end":682,"topics":["endgame:lucena","tactic:rookEndgame"]},{"id":"eg-rook-more","yt":"JMZJ9P2Hnq0","title":"Tårnsluttspill: Vancura og kortsiden","secs":698,"kind":"video","cls":6,"start":682,"end":1380,"topics":["endgame:lucena","tactic:rookEndgame"]},{"id":"eg-queen-pawn","yt":"2q-TjB6YYRI","title":"Dronning mot bonde","secs":1290,"kind":"video","cls":3,"topics":["endgame:kq","tactic:pawnEndgame"]},{"id":"eg-magnus","yt":"IvxhIozo_zo","title":"Sluttspill som Magnus","secs":2058,"kind":"video","cls":5,"topics":["strategy","tactic:rookEndgame"]},{"id":"eg-pawn-mid","yt":"h58-sBkPQt8","title":"Bønder i midtspillet","secs":940,"kind":"video","cls":3,"topics":["strategy","tactic:advancedPawn"]},{"id":"game-opera","yt":"rzGTG04u1gs","title":"Operapartiet – Morphy 1858","secs":945,"kind":"video","cls":1,"topics":["game:opera"]},{"id":"game-immortal","yt":"LzmSy2N5GaQ","title":"Det udødelige partiet – 1851","secs":482,"kind":"video","cls":1,"start":448,"end":930,"topics":["game:immortal"]},{"id":"game-evergreen","yt":"LzmSy2N5GaQ","title":"Evergreen-partiet – 1852","secs":380,"kind":"video","cls":1,"start":930,"end":1310,"topics":["game:evergreen"]},{"id":"game-morphy-5","yt":"LzmSy2N5GaQ","title":"Morphy i «5 partier du må kunne»","secs":414,"kind":"video","cls":1,"start":34,"end":448,"topics":["game:opera","game:reti-tartakower"]},{"id":"game-fischer","yt":"MRoTJntvv_8","title":"Fischer – århundrets parti","secs":990,"kind":"video","cls":4,"topics":["game:reti-tartakower","strategy"]},{"id":"game-magnus","yt":"fKRQT5-wAmg","title":"Magnus Carlsens beste parti","secs":1070,"kind":"video","cls":5,"topics":["strategy"]},{"id":"concepts","yt":"amrehhj6WDg","title":"30 enkle sjakkideer","secs":1085,"kind":"video","cls":2,"topics":["strategy","tactic:quietMove"]},{"id":"pawn-structures","yt":"yAnNQY2Ac6w","title":"5 bondestrukturer du bør kunne","secs":1378,"kind":"video","cls":5,"topics":["strategy","tactic:advancedPawn"]},{"id":"analyze","yt":"ylpAHvPlafc","title":"Slik analyserer du partiene dine","secs":1979,"kind":"video","cls":3,"topics":["mindset"]},{"id":"time","yt":"d_K8Xe3obMM","title":"Tidsbruk","secs":1645,"kind":"video","cls":2,"topics":["mindset"]},{"id":"tournaments","yt":"dZhiRvaM8N0","title":"Slik spiller du turneringer","secs":1810,"kind":"video","cls":1,"topics":["mindset"]},{"id":"reach-1500","yt":"qF6EEeZx4vA","title":"Vil du nå 1500?","secs":2602,"kind":"video","cls":1,"topics":["mindset","strategy"]},{"id":"s-fork","yt":"QhjJL41Wz9Y","title":"Gaffelen","secs":32,"kind":"short","cls":1,"topics":["tactic:fork","fun"]},{"id":"s-royal-fork","yt":"egvK9zLfps4","title":"Den kongelige gaffelen","secs":27,"kind":"short","cls":1,"topics":["tactic:fork","fun"]},{"id":"s-family-fork","yt":"CLP75ytZKMU","title":"Familiegaffelen","secs":56,"kind":"short","cls":1,"topics":["tactic:fork","fun"]},{"id":"s-pin","yt":"smNbsgnMCrY","title":"Bindingen","secs":35,"kind":"short","cls":1,"topics":["tactic:pin","fun"]},{"id":"s-smothered","yt":"mMxWEVVoXVs","title":"Kvelermatt","secs":33,"kind":"short","cls":1,"topics":["tactic:mateIn2","fun"]},{"id":"s-mate4","yt":"1Mn2Kb4QQe8","title":"Matt i fire trekk","secs":40,"kind":"short","cls":1,"topics":["tactic:mateIn2","fun"]},{"id":"s-rook-mate","yt":"zOvaUJdtYTc","title":"Matt med tårn","secs":37,"kind":"short","cls":1,"topics":["endgame:kr","fun"]},{"id":"s-queen-mate","yt":"Ac3nci8dG0k","title":"Matt med dronning","secs":26,"kind":"short","cls":1,"topics":["endgame:kq","fun"]},{"id":"s-philidor","yt":"VgFtUtDtcbk","title":"Philidor-trikset","secs":29,"kind":"short","cls":1,"topics":["endgame:kr","tactic:rookEndgame","fun"]},{"id":"s-queen-blunders","yt":"TGHdpnPleUU","title":"6 dronningtabber","secs":21,"kind":"short","cls":1,"topics":["tactic:defensiveMove","fun"]},{"id":"s-piece-value","yt":"_EA5ybp2NyU","title":"Brikkeverdi","secs":26,"kind":"short","cls":1,"topics":["strategy","fun"]},{"id":"s-greek-gift","yt":"muPh6O8jnQE","title":"Det greske offeret","secs":34,"kind":"short","cls":1,"topics":["tactic:mateIn2","fun"]},{"id":"s-pawn-structure","yt":"q4BfsSWMqLE","title":"Bondestruktur","secs":32,"kind":"short","cls":1,"topics":["strategy","fun"]},{"id":"s-trap","yt":"kLbvupI26-A","title":"Enkel felle","secs":36,"kind":"short","cls":1,"topics":["opening:general","fun"]},{"id":"s-stop-trick","yt":"baLYalPxhmI","title":"Stopp dette trikset","secs":34,"kind":"short","cls":1,"topics":["tactic:defensiveMove","fun"]},{"id":"s-8-moves","yt":"uZqud7iFPbs","title":"Vinn på 8 trekk","secs":56,"kind":"short","cls":1,"topics":["opening:general","fun"]},{"id":"s-rules","yt":"H9uorTYadL8","title":"5 hemmelige regler","secs":35,"kind":"short","cls":1,"topics":["strategy","fun"]},{"id":"s-greatest-move","yt":"zJ5VLF40OZY","title":"Tidenes beste trekk","secs":55,"kind":"short","cls":1,"topics":["game:immortal","fun"]},{"id":"s-knight-bishop","yt":"zxor6gl43e4","title":"Springer eller løper?","secs":29,"kind":"short","cls":1,"topics":["strategy","fun"]},{"id":"s-magnus-sees","yt":"pjry717mnuw","title":"Magnus ser alt","secs":45,"kind":"short","cls":1,"topics":["fun"]},{"id":"s-skill","yt":"OVsyDJ3hgKM","title":"Den viktigste ferdigheten","secs":35,"kind":"short","cls":1,"topics":["mindset","fun"]}];
 
-// Village economy. Nothing costs real money. Only the first solve per puzzle/day pays.
-const townKey='goblin.mike.town.v1',cap=80,shopItems=[
+// Village economy. Nothing costs real money. A puzzle pays the first time it is solved, a friendly game pays when it is won or drawn, and the day is capped.
+const townKey='goblin.mike.town.v1',cap=30,shopItems=[
  ['boots','Sprettstøvler',10,'Hopp én gang til i lufta med mellomrom eller hoppknappen.','↟'],
  ['lantern','Sollykta',15,'Lyser opp bakken rundt deg, også i skogen.','☼'],
  ['blocks','Byggekasse',15,'Bygg i fire etasjer med tre, stein og gress på tomta di.','▦'],
@@ -3346,25 +3377,26 @@ function buy(id){
  town.coins-=item[2];town.owned.push(id);town.on.push(id);storeTown();chime();state.magic=1.25;return true
 }
 function saveResult(i,g,result){
- let points=result===0?.5:g.color===result?1:0,pay=points===1?16:points===.5?13:10,score='';
+ let points=result===0?.5:g.color===result?1:0,pay=points===1?10:points===.5?3:0,score='';
  if(g.cup&&town.round.length===i){
   town.round.push(points);score=' · Runde '+(i+1)+' av 3';
   if(i===2){
    const total=town.round.reduce((a,b)=>a+b,0);
-   town.cups++;town.best=max(town.best,total);pay+=12;
+   town.cups++;town.best=max(town.best,total);if(total>=2)pay+=12;
    score=' · '+total+' av 3 poeng · Pokal ved huset!'
   }
  }
  const n=earn(pay);
- return score+(n?' · +'+n+' mynter':' · Dagens myntgrense er nådd')
+ return score+(n?' · +'+n+' mynter':pay?' · Dagens myntgrense er nådd':'')
 }
-function leaveTown(){building=false;townPanel.classList.remove('building');redrawTown=true;townPanel.close();canvas.focus({preventScroll:true})}
+function leaveTown(){hostPanel=null;building=false;townPanel.classList.remove('building');redrawTown=true;townPanel.close();canvas.focus({preventScroll:true})}
 function townView(title,deck,html){
  cancelWalk();updateTown();
  $('townTitle').textContent=title;$('townIntro').textContent=deck;
  $('townBody').innerHTML=html;
- $('balance').textContent=town.coins+' mynter · '+town.earned+' av '+cap+' opptjent i dag';
+ $('balance').textContent=town.coins+' mynter'+(town.earned?' · '+town.earned+' av '+cap+' fra torget i dag':'');
  if(!townPanel.open)townPanel.showModal();townPanel.scrollTop=0;
+ hostPanel=null;bindHost()
 }
 function card(id,glyph,name,desc,extra=''){
  return '<button class="placeCard '+extra+'" id="'+id+'"><span class="medal">'+glyph+'</span><span><strong>'+name+'</strong><small>'+desc+'</small></span><span class="chev">›</span></button>'
@@ -3383,17 +3415,17 @@ function townMap(){
   card('swapHero','⇄','Bytt figur','Du spiller som '+heroName()+' · Velg Mike eller Fluffy')+
   '<div class="places">'+card('toMike','✧','Snakk med Mike','Skriv eller ring')+card('villagers','☀','Folk på torget','Møt byboerne')+'</div>'+
   '<div class="places">'+doors.map((d,i)=>card('dest'+i,symbols[i],d.name,hints[i])).join('')+card('square','♟','Torget','Tilbake til start')+'</div>'+
-  (host?'<div class="cluster">'+[['classic','Meny'],['puzzles','Oppgaver'],['friends','Venner'],['rivals','Rivalboken'],['world','Verdenskartet'],['avatar','Avatar'],['mike','Snakk med Mike']].map(([k,l])=>pill('route'+k,l)).join('')+'</div>':'')+
+  (host?'<div class="cluster">'+[['puzzles','Oppgaver'],['friends','Venner'],['rivals','Rivalboken'],['avatar','Avatar']].map(([k,l])=>pill('route'+k,l)).join('')+pill('routeSettings','Innstillinger','quiet')+'</div>':'')+
   '<button id="dismiss" class="action">Tilbake til '+heroName()+'</button>');
  $('swapHero').onclick=heroes;$('toRoad').onclick=roadBook;$('toMike').onclick=visitMike;$('villagers').onclick=townDirectory;
  doors.forEach((d,i)=>$('dest'+i).onclick=()=>{if(!inTown()&&i!==6)travel(2);enterPlace(i)});
  $('square').onclick=()=>{leaveTown();travel(2)};
- if(host)for(const k of ['classic','puzzles','friends','rivals','world','avatar','mike'])$('route'+k).onclick=()=>host.go(k);
+ if(host){for(const k of ['puzzles','friends','rivals','avatar'])$('route'+k).onclick=()=>host.go(k);$('routeSettings').onclick=()=>hostAct('settings')}
  $('dismiss').onclick=leaveTown
 }
 function shop(msg=''){
  updateTown();
- townView('Butikken',msg||'Løs en oppgave på skolen for 10 mynter. Et helt parti gir 10–16. Alt her betales med spillmynter.',
+ townView('Butikken',msg||'Du tjener mynter på å løse oppgaver, slå motstandere og vinne turneringer. Alt her betales med spillmynter.',
   '<div class="shelves">'+shopItems.map(([k,name,price,desc,glyph])=>{
    let owned=owns(k),need=k==='crystals'&&!owns('blocks'),active=town.on.includes(k),block=['blocks','crystals'].includes(k);
    return '<article><span class="medal">'+glyph+'</span><strong>'+name+'</strong><small>'+desc+'</small><button class="pill '+(!owned&&!need&&town.coins>=price?'bright':'')+'" id="buy'+k+'" '+(owned||!need&&town.coins>=price?'':'disabled')+'>'+
@@ -3413,34 +3445,34 @@ function shop(msg=''){
 function school(){
  updateTown();
  const done=lessons.filter((_,i)=>town.learned&(1<<i)).length;
- townView('Mike Skolen',done+' av 12 øvelser løst. Hver øvelse gir 10 mynter første gang du løser den i dag.',
-  appCard('school','✎','Min skoletime','Timeplan, trening med Mike og eksamen')+
+ townView('Mike Skolen',done+' av 12 øvelser løst. Hver øvelse gir 10 mynter første gang du løser den.',
+  hostOr('school',appCard('school','✎','Min skoletime','Timeplan, trening med Mike og eksamen')+
   appCard('mike','✧','Snakk med Mike','Skriv eller velg Ring Mike')+
-  appCard('puzzles','♞','Dagens oppgaver','Øv på ditt nivå i Goblin Chess')+onlineNote()+
+  appCard('puzzles','♞','Dagens oppgaver','Øv på ditt nivå i Goblin Chess'))+onlineNote()+
   '<h3 class="eyebrow sectionTitle">Øv på torget</h3>'+
-  '<div class="places">'+bank.map((q,i)=>card('lesson'+i,(town.learned>>i)&1?'✓':i+1,lessons[i][0],lessons[i][1]+((town.claimed>>i)&1?' · Øv igjen':' · 10 mynter'))).join('')+'</div>'+
+  '<div class="places">'+bank.map((q,i)=>card('lesson'+i,(town.learned>>i)&1?'✓':i+1,lessons[i][0],lessons[i][1]+((town.learned>>i)&1?' · Øv igjen':' · 10 mynter'))).join('')+'</div>'+
   pill('toStore','Til butikken','bright full')+navFooter());
  bindApp('school','mike','puzzles');
- $('toStore').onclick=()=>shop();bindFooter();
+ $('toStore').onclick=()=>shop();bindFooter();hostPanel=school;
  bank.forEach((_,i)=>$('lesson'+i).onclick=()=>{leaveTown();openTrial(i,true,true)})
 }
 function lobby(){
  townView('Spillhuset','Spill uten klokke. Du kan ta pause når som helst og fortsette ved samme bord.',
- appCard('ranked','♛','Veien til 2000 · Spill på stigen','Ratingpartier med Maia 3 og Stockfish')+
- appCard('free','♟','Fritt parti','Velg styrke, farge og tid i Goblin Chess')+onlineNote()+
+ hostOr('gamehouse',appCard('ranked','♛','Veien til 2000 · Spill på stigen','Ratingpartier med Maia 3 og Stockfish')+
+ appCard('free','♟','Fritt parti','Velg styrke, farge og tid i Goblin Chess'))+hostChallengers()+onlineNote()+
  '<h3 class="eyebrow sectionTitle">Treningspartier uten rating</h3>'+
  visitors.map((v,i)=>card('match'+i,faceHTML(i),v.name,records[i].paused?'Fortsett lagret parti'+(records[i].paused.cup?' · Turnering':''):v.style)).join('')+navFooter());
  bindApp('ranked','free');
- bindFooter();
+ bindFooter();hostPanel=lobby;
  visitors.forEach((v,i)=>$('match'+i).onclick=()=>{leaveTown();welcome(i)})
 }
 function cupRoom(){
  let r=town.round,n=r.length,sum=r.reduce((x,y)=>x+y,0),goalName=visitors[n]?.name;
  const busy=n<3&&records[n].paused&&!records[n].paused.cup;
  townView('Turneringshallen',n===3?'Fullført! Du fikk '+sum+' av 3 poeng. '+(sum>=2?'Du vant bygdecupen!':'Pokalen for deltakelse står ved huset ditt.'):'Bygdecupen · Ett parti mot hver vokter. Du vinner cupen med 2 poeng. Remis gir et halvt poeng.',
- appCard('major','♕','Turnering i Goblin Chess','10 spillere · 5 runder')+onlineNote()+'<h3 class="eyebrow sectionTitle">Bygdecup · Uten rating</h3>'+
+ hostOr('hall',appCard('major','♕','Turnering i Goblin Chess','10 spillere · 5 runder'))+onlineNote()+'<h3 class="eyebrow sectionTitle">Bygdecup · Uten rating</h3>'+
  visitors.map((v,i)=>'<div class="fixture">'+faceHTML(i)+'<strong>'+v.name+'</strong><span>'+(i<n?['Tap','Remis','Seier'][r[i]*2]:i===n?'Din neste kamp':'Runde '+(i+1))+'</span></div>').join('')+
- '<p>'+(busy?'Du har et annet parti med '+goalName+' på pause. Spill det ferdig først.':n===3?'Beste resultat er '+town.best+' av 3.':'Spill ferdig alle tre for å få 12 ekstra mynter innenfor dagsgrensen.')+'</p>'+
+ '<p>'+(busy?'Du har et annet parti med '+goalName+' på pause. Spill det ferdig først.':n===3?'Beste resultat er '+town.best+' av 3.':'Vinn cupen med 2 poeng for å få 12 ekstra mynter innenfor dagsgrensen.')+'</p>'+
  '<button class="action" id="roundGo">'+(n===3?'Ny bygdecup':busy?'Åpne partiet':records[n].paused?'Fortsett runden':'Spill mot '+goalName)+'</button>'+navFooter());
  bindApp('major');
  bindFooter();$('roundGo').onclick=()=>{if(n===3){town.round=[];storeTown();cupRoom();return}leaveTown();welcome(n,!busy)}
@@ -3492,10 +3524,11 @@ function cottage(){
  card('album','★',totalDone()+' av 12','Oppgaver på reisen')+
  card('watched','♟',played+' partier','Åpne partiarkivet')+card('toolshed','▦',town.tiles.filter(Boolean).length+' klosser','Gå til tomta')+
  card('locker','◈',town.owned.length+' kjøp','Skift utstyr')+card('campBook','✧','Vesenboka','Velg reisefølge')+'</div>'+
-  '<div class="cluster">'+pill('mygames','Mine partier')+pill('stats','Fremgang')+pill('collection','Monsterboken')+'</div>'+onlineNote()+navFooter());
+  (hostCards('home')??'<div class="cluster">'+pill('mygames','Mine partier')+pill('stats','Fremgang')+pill('collection','Monsterboken')+'</div>')+onlineNote()+navFooter());
  bindFooter();$('swapHome').onclick=heroes;$('trophy').onclick=cupRoom;$('album').onclick=()=>{leaveTown();showBook()};$('watched').onclick=cinema;$('toolshed').onclick=builder;
  $('locker').onclick=()=>shop();$('campBook').onclick=()=>{leaveTown();folks()};
- for(const id of ['mygames','stats','collection'])$(id).onclick=()=>goApp(id)
+ for(const id of ['mygames','stats','collection'])if($(id))$(id).onclick=()=>goApp(id);
+ hostPanel=cottage
 }
 function enterPlace(n){
  if(n===6){leaveTown();travel(progress.zone,true);return}
@@ -3517,6 +3550,7 @@ function destination(i){
 }
 function townTick(dt){
  if(!inTown())return;
+ hostClock+=dt;if(hostClock>2.5){hostClock=0;W(true);roadHeader()}
  if(near()&&autoTown){autoTown=false;cancelWalk();enterPlace(homeAim);return}
  let n=nearby();
  if(n>=0&&!following&&!autoTown&&homeAim!==n){homeAim=n;refresh()}
@@ -3531,7 +3565,7 @@ function townHUD(){
  $('seals').hidden=true;
  $('place').textContent='Bondelandsbyen';
  $('counter').textContent='Velg et hus · M for kart';
- $('words').textContent=town.coins>=10&&!owns('boots')?'Let’s try those jumping boots!':!town.learned?'School first? A chess puzzle earns ten coins!':town.round.length>0&&town.round.length<3?'There’s a seat for us in the tournament hall.':'Want to build something at our place?';
+ $('words').textContent=town.coins>=10&&!owns('boots')?'Let’s try those jumping boots!':!town.learned?'School first? A new chess puzzle earns ten coins!':town.round.length>0&&town.round.length<3?'There’s a seat for us in the tournament hall.':'Want to build something at our place?';
  $('goal').textContent='Gå til '+doors[homeAim].name;
  $('face').lastChild.textContent='Til '+doors[homeAim].name;
  if(!hotspotList.length)for(let i=0;i<doors.length;i++){
@@ -3540,7 +3574,7 @@ function townHUD(){
  }
 }
 function pins(cam){
- citizenTargets(cam);
+ citizenTargets(cam);hostPins(cam);
  for(let i=0;i<doors.length;i++){
   const d=doors[i],el=hotspotList[i],point=vecAt(d,0,d.w?(i===1?3.61:3.155):i===6?2.6:1.5,d.w?.83:0);
   const offset=sub(point,cam.pos),depth=dot(offset,cam.look);
@@ -3574,6 +3608,66 @@ const goApp=(key,clip)=>{
  const url=appSite+appPaths[key]+(key==='film'&&clip?'?klipp='+encodeURIComponent(clip):'');
  window.open(url,'_blank','noopener,noreferrer')
 };
+// HOST WORLD v2 · The game's rules live in src/lib/world-game.ts. The world only draws what
+// host.world() says (HUD, cards per house, challengers, levels) and reports a tap with host.act(id).
+// Graphics may change freely; never compute rewards, unlocks or destinations in this file.
+var hostState=null,hostPanel=null,hostPaused=false,hostClock=0;
+function W(fresh){
+ if(!host?.world)return null;
+ if(fresh||!hostState){try{hostState=host.world()}catch{hostState=null}}
+ return hostState
+}
+function hostAct(id){try{host?.act?.(id)}catch{}}
+function hostCard(c){
+ return '<button class="placeCard routeCard'+(c.tone?' tone-'+safeText(c.tone):'')+'" data-act="'+safeText(c.id)+'"><span class="medal">'+safeText(c.icon)+'</span><span><strong>'+safeText(c.title)+'</strong><small>'+safeText(c.sub)+'</small></span>'+(c.badge?'<b class="badge">'+safeText(c.badge)+'</b>':'<span class="chev">›</span>')+'</button>'
+}
+function challengerCard(c){
+ return '<button class="placeCard" data-act="'+safeText(c.id)+'"><span class="who'+(c.secret?' secret':'')+'">'+(c.img?'<img alt="" src="'+safeText(c.img)+'">':'⛩')+'</span><span><strong>'+safeText(c.name)+'</strong><small>'+safeText(c.sub)+'</small></span><span class="chev">›</span></button>'
+}
+function hostCards(place){const list=W(true)?.places?.[place];return Array.isArray(list)?list.map(hostCard).join(''):null}
+const hostOr=(place,html)=>hostCards(place)??html;
+function hostChallengers(){
+ const s=W();
+ return s?.challengers?.length?'<h3 class="eyebrow sectionTitle">Utfordrere i '+safeText(s.hud.levelName)+'</h3>'+s.challengers.map(challengerCard).join(''):''
+}
+function bindHost(){for(const b of $('townBody').querySelectorAll('[data-act]'))b.onclick=()=>hostAct(b.dataset.act)}
+// Challengers wait above the four pawn statues around the board; today's chest floats over its centre.
+const hostSlots=[[-2.612,2.612],[2.612,2.612],[-2.612,-2.612],[2.612,-2.612]],hostMarks=new Map();
+function hostPins(cam){
+ const s=W(),list=(s?.challengers||[]).slice(0,4).map((c,i)=>({...c,x:hostSlots[i][0],z:hostSlots[i][1],y:1.5}));
+ if(s?.hud?.chestReady)list.push({id:'chest',kind:'chest',name:'Dagens kiste',img:null,secret:false,x:0,z:0,y:1.15});
+ const live=new Set(list.map(c=>c.id));
+ for(const [id,el] of hostMarks)if(!live.has(id)){el.remove();hostMarks.delete(id)}
+ for(const c of list){
+  let el=hostMarks.get(c.id);
+  if(!el){
+   el=document.createElement('button');el.className='challenger '+c.kind+(c.secret?' secret':'');
+   el.innerHTML='<em>!</em><i>'+(c.img?'<img alt="" src="'+safeText(c.img)+'">':'')+'</i><span>'+safeText(c.name)+'</span>';
+   el.setAttribute('aria-label',c.kind==='chest'?'Åpne dagens kiste':'Utfordrer: '+c.name);el.onclick=()=>hostAct(c.id);
+   $('townPins').append(el);hostMarks.set(c.id,el)
+  }
+  const offset=sub([c.x,c.y,c.z],cam.pos),z=dot(offset,cam.look);
+  if(z<1.4||z>24){el.hidden=true;continue}
+  const px=innerWidth*.5*(1+dot(offset,cam.right)*cam.lens[0]/z),py=innerHeight*.5*(1-dot(offset,cam.top)*cam.lens[1]/z);
+  el.hidden=px<34||px>innerWidth-34||py<150||py>innerHeight-70||py<230&&px<270;
+  if(el.hidden)continue;
+  el.style.left=clamp(px,66,innerWidth-66)+'px';el.style.top=py+'px';el.style.setProperty('--s',clamp(innerHeight*.5*cam.lens[1]/z*1.15,34,84)+'px');el.style.zIndex=String(40-round(z))
+ }
+}
+// The app calls these: sync() after the player's numbers changed in a house, pause() while a house is open on top of the world.
+window.goblinWorld={
+ sync(){
+  hostState=null;
+  try{town=loadVillage();updateTown()}catch{}
+  if(inTown())roadHeader();
+  if(townPanel.open&&hostPanel){const y=townPanel.scrollTop,again=hostPanel;again();townPanel.scrollTop=y}
+ },
+ pause(on){
+  hostPaused=!!on;cancelWalk();keys.clear();
+  if(audio&&soundOn){if(hostPaused)audio.suspend();else audio.resume()}
+  if(!hostPaused){hostState=null;redrawTown=true}
+ }
+};
 function getRoad(){
  const s=host?.profile?.();
  if(!s||!Number.isSafeInteger(s.rating))return null;
@@ -3583,24 +3677,35 @@ const onlineNote=()=>host?'':'<p class="doorNote">Goblin Chess åpnes i en ny fa
 function appCard(key,sign,name,desc){
  return card('app_'+key,sign,name+(host?'':' ↗'),desc,'routeCard')
 }
-function bindApp(...keys){for(const k of keys)$('app_'+k).onclick=()=>goApp(k)}
+function bindApp(...keys){for(const k of keys){const e=$('app_'+k);if(e)e.onclick=()=>goApp(k)}}
 function roadHeader(){
  const r=getRoad();
  $('roadValue').textContent=r?r.rating+' Elo · '+(r.rating>=2000?'Målet nådd!':(2000-r.rating)+' igjen'):'Se kart og rating';
  $('roadTrack').hidden=!r;
- if(r)$('roadFill').style.width=(100*clamp((r.rating-1500)/500))+'%'
+ if(r)$('roadFill').style.width=(100*clamp((r.rating-1500)/500))+'%';
+ const s=W(),h=s?.hud;
+ $('roadToday').textContent=h?[h.streak?h.streak+' på rad':'','Oppdrag '+h.questsDone+'/'+h.questsTotal,h.chestReady?'Kiste klar':'',h.challengers?h.challengers+(h.challengers===1?' utfordrer':' utfordrere'):''].filter(Boolean).join(' · '):''
+}
+function hostRoad(s){
+ const h=s.hud;
+ townView('Veien til 2000 Elo','Du har '+h.rating+' Elo. '+(h.rating>=h.goal?'Du har nådd 2000 Elo!':(h.goal-h.rating)+' poeng igjen til '+h.goal+'.')+' Nivå '+h.level+' av 7 · '+h.levelName+' · «'+h.motto+'»',
+  '<h3 class="eyebrow sectionTitle">I dag'+(h.streak?' · '+h.streak+(h.streak===1?' dag':' dager')+' på rad':'')+'</h3>'+s.today.map(hostCard).join('')+
+  (s.challengers.length?'<h3 class="eyebrow sectionTitle">Utfordrere i '+safeText(h.levelName)+'</h3>'+s.challengers.map(challengerCard).join(''):'')+
+  '<h3 class="eyebrow sectionTitle">De sju nivåene</h3><div class="routeRail">'+s.levels.map(l=>'<div class="checkpoint '+(l.state==='past'?'cleared':l.state==='current'?'here':'')+'"><span>'+(l.state==='past'?'✓':l.n)+'</span><div><strong>'+(l.state==='fog'?'???':safeText(l.name))+'</strong><small>'+(l.state==='current'?'Du er her · ':'')+(l.state==='fog'?'Ligger i tåka':safeText(l.motto)+(l.gyms?' · Gymledere '+l.gymsBeaten+'/'+l.gyms:'')+(l.shadowBeaten?' · Skyggen er beseiret':''))+'</small></div><b>'+l.to+'</b></div>').join('')+'</div>'+
+  '<p class="doorNote">Bestå eksamen på Mike Skolen for å åpne neste nivå. På toppen av Mesterborgen venter tronen ved 2000 Elo.</p>'+navFooter());
+ bindFooter();hostPanel=roadBook
 }
 function roadBook(){
+ const live=W(true);if(live){hostRoad(live);return}
  const r=getRoad(),grade=r?min(r.cls,7):0;
  const points=r?(r.rating>=2000?'Du har nådd 2000 Elo!':(2000-r.rating)+' poeng til 2000 Elo.'):'Ratingen din følger profilen i Goblin Chess.';
  townView('Veien til 2000 Elo',(r?'Du har '+r.rating+' Elo. ':'')+points+' Bestå eksamen på Mike Skolen for å åpne neste region.',
   '<div class="routeRail">'+roads.map((s,j)=>'<div class="checkpoint '+(r&&r.cls>s.n?'cleared':s.n===grade?'here':'')+'"><span>'+(r&&r.cls>s.n?'✓':s.n)+'</span><div><strong>'+s.name+'</strong><small>'+(r&&r.cls===s.n?'Du er her · ':'')+s.motto+'</small></div><b>'+s.target+'</b></div>').join('')+'</div>'+
   '<p class="doorNote">Tallene viser ratingmålet i hver klasse. På toppen av Mesterborgen venter tronen ved 2000 Elo.</p>'+
-  appCard('world','✦','Åpne verdenskartet','Se eksamener, gymledere og Skyggen')+
   appCard('ranked','♞','Spill et ratingparti',r?.next?'Neste motstander · '+safeText(r.next):'Møt motstandere på stigen')+
   appCard('school','✎','Mike Skolen','Gå til dagens timeplan')+
   '<div class="cluster">'+pill('roadMike','Snakk med Mike')+pill('roadStats','Min fremgang')+'</div>'+onlineNote()+navFooter());
- bindFooter();bindApp('world','ranked','school');
+ bindFooter();bindApp('ranked','school');
  $('roadMike').onclick=()=>goApp('mike');$('roadStats').onclick=()=>goApp('stats')
 }
 function movieHouse(filter='video'){
@@ -3608,7 +3713,7 @@ function movieHouse(filter='video'){
  const open=films.filter(c=>c.cls<=cls);
  const list=open.filter(c=>c.kind===filter);
  townView('Kinosalen','GothamChess på YouTube. Se dagens film i Goblin Chess og prøv det du har lært ved brettet.',
-  appCard('film','▶','Gå inn i Kinosalen','Dagens video, Shorts og øvelser med Mike')+
+  hostOr('cinema',appCard('film','▶','Gå inn i Kinosalen','Dagens video, Shorts og øvelser med Mike'))+
   (host?'':'<p class="doorNote">Her kan du se filmene fra første klasse direkte på YouTube. Hele programmet og belønningene er i Goblin Chess.</p>')+
   '<div class="cluster movieTabs">'+pill('movies','Filmer',filter==='video'?'bright':'')+pill('shorties','Shorts',filter==='short'?'bright':'')+'</div>'+
   '<div class="screenings">'+list.map((c,i)=>{
@@ -3625,10 +3730,10 @@ function movieHouse(filter='video'){
 function visitMike(){
  townView('Snakk med Mike','Mike er sjakktreneren din i Goblin-verdenen. Åpne samtalen for å skrive eller velge «Ring Mike».',
   '<blockquote lang="en">“Want to show me a game? Let’s find one position we can learn from.”</blockquote>'+
-  appCard('mike','✧','Snakk med Mike','Åpne chatten og Ring Mike')+
+  hostOr('mike',appCard('mike','✧','Snakk med Mike','Åpne chatten og Ring Mike')+
   appCard('school','✎','Mike Skolen','Timeplan, oppgaver og eksamen')+
-  appCard('mygames','♞','Mine partier','Se gjennom tidligere partier')+onlineNote()+navFooter());
- bindFooter();bindApp('mike','school','mygames')
+  appCard('mygames','♞','Mine partier','Se gjennom tidligere partier'))+onlineNote()+navFooter());
+ bindFooter();bindApp('mike','school','mygames');hostPanel=visitMike
 }
 function townDirectory(){
  const met=citizens.filter((c,i)=>town.met&(1<<i)).length;
@@ -3651,7 +3756,7 @@ function chatTo(i){
   town.learned?'Jeg trenger hjelp med en ny stilling. Hvordan kan vi gi sjakk og angripe et tårn samtidig?':'Jeg klarer aldri å huske hvor springeren lander. Klarer du å true to brikker i ett hopp?'
  ];
  const picks=[
-  [r?.requests?['Åpne Rivalboken',()=>goApp('rivals')]:['Åpne samtalen med Mike',()=>goApp('mike')],['Se reisen',roadBook]],
+  host?.act?[['Åpne posten',()=>hostAct('inbox')],['Rivalboken',()=>goApp('rivals')]]:[r?.requests?['Åpne Rivalboken',()=>goApp('rivals')]:['Åpne samtalen med Mike',()=>goApp('mike')],['Se reisen',roadBook]],
   [['Se springergafler',()=>{if(host)goApp('film','s-fork');else window.open(filmURL('s-fork'),'_blank','noopener,noreferrer')}],['Se kinoprogrammet',()=>movieHouse()]],
   [[owns('blocks')?'Gå til tomta':'Se byggekassen',()=>owns('blocks')?builder():shop()],['Tjen mynter',school]],
   [['Spill på stigen',()=>goApp('ranked')],['Bygdecupen',cupRoom]],
@@ -3972,6 +4077,7 @@ function start(){
  let chord=0,nextSound=6;
  function frame(now){
   let dt=clamp((now-last)*.001,0,.054);last=now;
+  if(hostPaused){requestAnimationFrame(frame);return}
   let ratio=min(window.devicePixelRatio||1,1.65,sqrt((innerWidth<800?920000:1850000)/(innerWidth*innerHeight)));
   let w=max(1,round(innerWidth*ratio)),h=max(1,round(innerHeight*ratio));
   const resized=canvas.width!==w||canvas.height!==h;
@@ -3986,13 +4092,14 @@ function start(){
   let cam=arrange(t,w/h);redrawTown=false;marker(cam);render(cam,t);
   $('loading').hidden=true;requestAnimationFrame(frame)
  }
- canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();$('loading').hidden=false;$('loading').textContent='3D-visningen ble avbrutt. Last inn siden på nytt.'});
+ canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();$('loading').hidden=false;$('loading').textContent='3D-visningen ble avbrutt. Last inn siden på nytt.';try{host?.failed?.()}catch{}});
  canvas.addEventListener('webglcontextrestored',()=>location.reload());
  frame(last)
 }
 try{start()}catch(error){
  console.error(error);
- $('loading').textContent='Kunne ikke starte 3D-visningen. Åpne filen i en nettleser med WebGL 2, for eksempel Chrome eller Safari.'
+ $('loading').textContent='Kunne ikke starte 3D-visningen. Åpne filen i en nettleser med WebGL 2, for eksempel Chrome eller Safari.';
+ try{host?.failed?.()}catch{}
 }
 })();
 </script></body></html>

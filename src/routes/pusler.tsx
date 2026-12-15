@@ -8,6 +8,7 @@ import { Board } from "@/components/Board";
 import { CoachBubble } from "@/components/CoachAvatar";
 import { getPuzzle, pickDaily, PUZZLES, themeLabels, type Puzzle } from "@/lib/puzzles";
 import { getProgress, markActive, today, updateProgress, useProgress, withHistoryPoint } from "@/lib/progress";
+import { puzzleCoins } from "@/lib/economy";
 import { withMotifs } from "@/lib/collection";
 import { announceDiscovery, celebrateBadges, celebrateDiff } from "@/lib/celebrate";
 import { K_PUZZLE, newRating, XP } from "@/lib/rules";
@@ -99,6 +100,7 @@ function PuzzlePlayer({ puzzle, alreadyRated, onNext }: { puzzle: Puzzle; alread
   const [lastMove, setLastMove] = useState<[string, string] | null>(null);
   const [shake, setShake] = useState(false);
   const [delta, setDelta] = useState<number | null>(null);
+  const [coins, setCoins] = useState(0);
   const [hintSquare, setHintSquare] = useState<string | null>(null);
   const rated = useRef(alreadyRated);
   const playerColor = puzzle.fen.split(" ")[1] === "w" ? "b" : "w";
@@ -126,9 +128,12 @@ function PuzzlePlayer({ puzzle, alreadyRated, onNext }: { puzzle: Puzzle; alread
     updateProgress((p0) => {
       const r = newRating(p0.puzzleRating, puzzle.rating, solved ? 1 : 0, K_PUZZLE);
       setDelta(r - p0.puzzleRating);
+      const paid = puzzleCoins(p0, puzzle.id, solved);
+      setCoins(paid);
       let p = {
         ...p0,
         puzzleRating: r,
+        coins: p0.coins + paid,
         xp: p0.xp + (solved ? XP.puzzleSolved : XP.puzzleFailed),
         puzzlesSolved: p0.puzzlesSolved + (solved ? 1 : 0),
         puzzlesTried: p0.puzzlesTried + 1,
@@ -232,7 +237,7 @@ function PuzzlePlayer({ puzzle, alreadyRated, onNext }: { puzzle: Puzzle; alread
           <div className="space-y-3 animate-pop">
             <div className="card-game p-5 text-center">
               <p className="text-2xl font-semibold text-primary">Riktig!</p>
-              {delta !== null && <p className="chip mt-2 text-success">+{delta} puslerating · +{XP.puzzleSolved} XP</p>}
+              {delta !== null && <p className="chip mt-2 text-success">+{delta} puslerating · +{XP.puzzleSolved} XP{coins > 0 ? ` · +${coins} 🪙` : ""}</p>}
             </div>
             <Button className=" w-full" onClick={onNext}>Neste pusle <ArrowRight /></Button>
           </div>
@@ -259,7 +264,7 @@ function DailySummary({ ids, results }: { ids: string[]; results: Record<string,
       </CoachBubble>
       <div className="grid gap-3">
         <Link to="/stigen" className="btn-game btn-secondary"><Swords /> Utfordre en motstander</Link>
-        <Link to="/" className="btn-game btn-ghost"><House /> Oversikt</Link>
+        <Link to="/" className="btn-game btn-ghost"><House /> Landsbyen</Link>
       </div>
     </div>
   );

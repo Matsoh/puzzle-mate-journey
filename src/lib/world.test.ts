@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ARENAS, REGIONS, SCENE_W, gymRegion, heroWindow, hereNode, nodePos, nodeTarget, regionNodes, regionState, sceneHeight, worldView, type WorldCtx } from "./world";
+import { ARENAS, REGIONS, gymRegion, hereNode, nodeTarget, regionNodes, regionState, worldView, type WorldCtx } from "./world";
 import { OPPONENTS } from "./opponents";
 import { CLASSES } from "./curriculum";
 
@@ -69,28 +69,9 @@ describe("the world", () => {
     expect(hereNode(worldView({ ...C, schoolDone: true, puzzlesDone: 5, beaten: ["pelle"], kinoSeen: true }))!.kind).toBe("arena");
     expect(hereNode(worldView({ ...C, schoolDone: true, puzzlesDone: 5, beaten: ["pelle"], kinoSeen: true, examOpen: true }))!.kind).toBe("gate");
   });
-  it("shows the home screen a window that walks up the region with the player", () => {
-    const nodes = regionNodes(REGIONS[0]!, C);
-    expect(heroWindow(nodes, nodes[0]!.id)).toEqual({ from: 0, to: 4 });
-    expect(heroWindow(nodes, nodes[1]!.id)).toEqual({ from: 0, to: 4 });
-    expect(heroWindow(nodes, nodes[2]!.id)).toEqual({ from: 1, to: 5 });
-    expect(heroWindow(nodes, nodes[6]!.id)).toEqual({ from: 3, to: 7 });
-    expect(heroWindow(nodes, undefined)).toEqual({ from: 0, to: 4 });
-    expect(heroWindow(nodes.slice(0, 2), nodes[1]!.id)).toEqual({ from: 0, to: 2 });
-    // the bends of the road are the same in the window as in the whole region
-    expect(nodePos(1, 0, 4, 2).x).toBe(nodePos(1, 2, 7).x);
-  });
-  it("leads every place somewhere and keeps the places inside the scene", () => {
+  it("leads every place somewhere", () => {
     for (const v of worldView({ ...C, cls: 7, beaten: OPPONENTS.map((o) => o.id) })) {
-      const h = sceneHeight(v.nodes.length);
-      v.nodes.forEach((node, i) => {
-        const pos = nodePos(v.region.n, i, v.nodes.length);
-        expect(pos.x).toBeGreaterThan(60);
-        expect(pos.x).toBeLessThan(SCENE_W - 60);
-        expect(pos.y).toBeGreaterThan(80);
-        expect(pos.y).toBeLessThan(h - 40);
-        if (node.kind !== "shadow") expect(nodeTarget(node)).not.toBeNull();
-      });
+      for (const node of v.nodes) if (node.kind !== "shadow") expect(nodeTarget(node)).not.toBeNull();
     }
     expect(nodeTarget(regionNodes(REGIONS[0]!, C).find((x) => x.kind === "gym")!)).toEqual({ to: "/stigen", boss: "pelle" });
   });

@@ -11,6 +11,7 @@ const store = createSyncedStore<TournamentState>({
 });
 
 export const useTournaments = store.use;
+export const getTournaments = store.get;
 export function addTournament(t: Tournament) {
   store.set((s) => ({ ...s, current: t.id, list: [...s.list.map((x) => (x.id === s.current ? { ...x, archived: true } : x)), t] }));
 }

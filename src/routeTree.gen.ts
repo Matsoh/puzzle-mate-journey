@@ -14,9 +14,7 @@ import { Route as AvatarRouteImport } from './routes/avatar'
 import { Route as FremgangRouteImport } from './routes/fremgang'
 import { Route as FrittRouteImport } from './routes/fritt'
 import { Route as InnloggingRouteImport } from './routes/innlogging'
-import { Route as KartRouteImport } from './routes/kart'
 import { Route as KinoRouteImport } from './routes/kino'
-import { Route as MerRouteImport } from './routes/mer'
 import { Route as MikeRouteImport } from './routes/mike'
 import { Route as PartiRouteImport } from './routes/parti'
 import { Route as PartierRouteImport } from './routes/partier'
@@ -57,19 +55,9 @@ const InnloggingRoute = InnloggingRouteImport.update({
   path: '/innlogging',
   getParentRoute: () => rootRouteImport,
 } as any)
-const KartRoute = KartRouteImport.update({
-  id: '/kart',
-  path: '/kart',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const KinoRoute = KinoRouteImport.update({
   id: '/kino',
   path: '/kino',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const MerRoute = MerRouteImport.update({
-  id: '/mer',
-  path: '/mer',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MikeRoute = MikeRouteImport.update({
@@ -149,9 +137,7 @@ export interface FileRoutesByFullPath {
   '/fremgang': typeof FremgangRoute
   '/fritt': typeof FrittRoute
   '/innlogging': typeof InnloggingRoute
-  '/kart': typeof KartRoute
   '/kino': typeof KinoRoute
-  '/mer': typeof MerRoute
   '/mike': typeof MikeRoute
   '/parti': typeof PartiRoute
   '/partier': typeof PartierRoute
@@ -173,9 +159,7 @@ export interface FileRoutesByTo {
   '/fremgang': typeof FremgangRoute
   '/fritt': typeof FrittRoute
   '/innlogging': typeof InnloggingRoute
-  '/kart': typeof KartRoute
   '/kino': typeof KinoRoute
-  '/mer': typeof MerRoute
   '/mike': typeof MikeRoute
   '/parti': typeof PartiRoute
   '/partier': typeof PartierRoute
@@ -198,9 +182,7 @@ export interface FileRoutesById {
   '/fremgang': typeof FremgangRoute
   '/fritt': typeof FrittRoute
   '/innlogging': typeof InnloggingRoute
-  '/kart': typeof KartRoute
   '/kino': typeof KinoRoute
-  '/mer': typeof MerRoute
   '/mike': typeof MikeRoute
   '/parti': typeof PartiRoute
   '/partier': typeof PartierRoute
@@ -224,9 +206,7 @@ export interface FileRouteTypes {
     | '/fremgang'
     | '/fritt'
     | '/innlogging'
-    | '/kart'
     | '/kino'
-    | '/mer'
     | '/mike'
     | '/parti'
     | '/partier'
@@ -248,9 +228,7 @@ export interface FileRouteTypes {
     | '/fremgang'
     | '/fritt'
     | '/innlogging'
-    | '/kart'
     | '/kino'
-    | '/mer'
     | '/mike'
     | '/parti'
     | '/partier'
@@ -272,9 +250,7 @@ export interface FileRouteTypes {
     | '/fremgang'
     | '/fritt'
     | '/innlogging'
-    | '/kart'
     | '/kino'
-    | '/mer'
     | '/mike'
     | '/parti'
     | '/partier'
@@ -297,9 +273,7 @@ export interface RootRouteChildren {
   FremgangRoute: typeof FremgangRoute
   FrittRoute: typeof FrittRoute
   InnloggingRoute: typeof InnloggingRoute
-  KartRoute: typeof KartRoute
   KinoRoute: typeof KinoRoute
-  MerRoute: typeof MerRoute
   MikeRoute: typeof MikeRoute
   PartiRoute: typeof PartiRoute
   PartierRoute: typeof PartierRoute
@@ -353,25 +327,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof InnloggingRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/kart': {
-      id: '/kart'
-      path: '/kart'
-      fullPath: '/kart'
-      preLoaderRoute: typeof KartRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/kino': {
       id: '/kino'
       path: '/kino'
       fullPath: '/kino'
       preLoaderRoute: typeof KinoRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/mer': {
-      id: '/mer'
-      path: '/mer'
-      fullPath: '/mer'
-      preLoaderRoute: typeof MerRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/mike': {
@@ -481,9 +441,7 @@ const rootRouteChildren: RootRouteChildren = {
   FremgangRoute: FremgangRoute,
   FrittRoute: FrittRoute,
   InnloggingRoute: InnloggingRoute,
-  KartRoute: KartRoute,
   KinoRoute: KinoRoute,
-  MerRoute: MerRoute,
   MikeRoute: MikeRoute,
   PartiRoute: PartiRoute,
   PartierRoute: PartierRoute,

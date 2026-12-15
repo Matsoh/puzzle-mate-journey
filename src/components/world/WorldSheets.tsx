@@ -1,78 +1,68 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Bell, BookOpen, Map as MapIcon, Swords, UserPlus, X } from "lucide-react";
+import { BookOpen, Swords, UserPlus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BotAvatar } from "@/components/BotAvatar";
-import { RegionScene } from "./RegionScene";
-import { examOpen, periodsDone, timetable, daysUntil } from "@/lib/curriculum";
-import { schoolDone } from "@/lib/school";
-import { dailyClip, seenOf } from "@/lib/cinema";
-import { usePrep } from "@/lib/prep-store";
-import { useProgress } from "@/lib/progress";
-import { PERSONAS, SHADOW_LINES, gamesOf, h2h, pendingRequests, rivalDef, rivalOpponent, rivalbook, shadowOpponent, shadowOpponentId, unread, type Encounter, type Note } from "@/lib/rivals";
-import { answerRequest, declineEncounter, markNotesRead, rivalsTick, useRivals } from "@/lib/rivals-store";
+import { MuteToggle } from "@/components/AppHeader";
+import { LogoutButton, SyncStatus } from "@/components/SyncStatus";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { ratingLabel } from "@/lib/opponents";
+import { today, updateProgress, useProgress, withCredit } from "@/lib/progress";
+import { celebrateDiff } from "@/lib/celebrate";
+import { QUEST_BONUS_XP, allQuestsDone, dailyQuests, questCreditId } from "@/lib/quests";
+import { PERSONAS, SHADOW_LINES, gamesOf, h2h, rivalDef, rivalOpponent, rivalbook, shadowOpponent, shadowOpponentId, type Encounter, type Note } from "@/lib/rivals";
+import { answerRequest, declineEncounter, markNotesRead, rivalsTick, useRivals } from "@/lib/rivals-store";
 import { play } from "@/lib/sound";
-import { podiums, tierOpen } from "@/lib/tour";
-import { useTour } from "@/lib/tour-store";
-import { useTournaments } from "@/lib/tournament-store";
-import { REGIONS, heroWindow, hereNode, nodeTarget, regionOf, worldView, type MapNode, type RegionView, type WorldCtx } from "@/lib/world";
+import { regionOf } from "@/lib/world";
+import type { Action } from "@/lib/world-game";
+import { liveAction, openChestToday } from "@/lib/world-host";
 
-/** Everything the map needs to know about today, from the same sources as the school and the cinema. */
-export function useWorld(day: string): { view: RegionView[]; here: MapNode | undefined; ctx: WorldCtx } | null {
-  const p = useProgress();
-  const rivals = useRivals();
-  const tour = useTour();
-  const t = useTournaments();
-  const prep = usePrep();
-  return useMemo(() => {
-    if (!day) return null;
-    const current = t.list.find((x) => x.id === t.current && !x.archived) ?? null;
-    const periods = timetable(p, day, daysUntil(day, current?.setup.date), prep.plan?.openings ?? []);
-    const clip = dailyClip(p, day, periods);
-    const pod = podiums(tour.history);
-    const ctx: WorldCtx = {
-      cls: p.schoolClass ?? 1,
-      rating: p.rating,
-      beaten: p.beaten,
-      periods: periodsDone(p, day),
-      schoolDone: schoolDone(p, day),
-      examOpen: examOpen(p, day),
-      puzzlesDone: p.daily && p.daily.day === day ? Math.min(5, Object.keys(p.daily.results).length) : 0,
-      puzzlesTotal: 5,
-      kinoTitle: clip.title,
-      kinoSeen: !!seenOf(p, clip.id)?.done,
-      shadow: rivals.shadow,
-      tourOpen: { begynner: true, amator: tierOpen("amator", p.rating, pod), proff: tierOpen("proff", p.rating, pod) },
-    };
-    const view = worldView(ctx);
-    return { view, here: hereNode(view), ctx };
-  }, [p, rivals.shadow, tour.history, t, prep.plan, day]);
-}
+export type WorldController = {
+  /** A tap in the world (3D or the plain list): go somewhere, or open a sheet here. */
+  act: (id: string) => void;
+  ui: ReactNode;
+};
 
 /**
- * The map's behaviour, shared by the home screen and the full map: where a
- * place leads, the sheets for a challenger and for Skyggen, and the world's
- * heartbeat that lets new faces appear while the map is open.
+ * The world's behaviour outside the 3D scene: where a tap leads, the sheets
+ * for a challenger, Skyggen, the post and the settings, the toast when someone
+ * spots him, and the heartbeat that lets new faces appear while he plays.
+ * Lives in the game shell, so it works from every level and every house.
  */
-export function useWorldUi(): { onNode: (n: MapNode) => void; onEncounter: (e: Encounter) => void; openInbox: () => void; ui: ReactNode } {
+export function useWorldSheets(): WorldController {
   const navigate = useNavigate();
   const p = useProgress();
   const rivals = useRivals();
   const [enc, setEnc] = useState<string | null>(null);
   const [shadow, setShadow] = useState<number | null>(null);
   const [inbox, setInbox] = useState(false);
+  const [settings, setSettings] = useState(false);
   const [toast, setToast] = useState<Note | null>(null);
   const rating = useRef(p.rating);
   rating.current = p.rating;
 
-  // The world's heartbeat: a moment after the map opens, then now and again.
+  // The world's heartbeat: a moment after the game opens, then now and again.
   useEffect(() => {
     const first = window.setTimeout(() => rivalsTick(rating.current), 3500);
     const beat = window.setInterval(() => rivalsTick(rating.current), 45_000);
     return () => { window.clearTimeout(first); window.clearInterval(beat); };
   }, []);
-  // Something new happened while he was looking: say so.
+
+  // Bonus for clearing all three quests – paid once per day, also across devices.
+  const [day, setDay] = useState("");
+  useEffect(() => {
+    const refresh = () => setDay(today());
+    refresh();
+    const timer = window.setInterval(refresh, 60_000);
+    window.addEventListener("focus", refresh);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
+  }, []);
+  const complete = !!day && allQuestsDone(dailyQuests(p, day));
+  useEffect(() => {
+    if (day && complete) updateProgress((s) => { const n = withCredit(s, questCreditId(day), QUEST_BONUS_XP); celebrateDiff(s, n); return n; });
+  }, [day, complete]);
+
+  // Something new happened while he was playing: say so.
   const seen = useRef<number | null>(null);
   const toastTimer = useRef<number | null>(null);
   useEffect(() => {
@@ -88,31 +78,53 @@ export function useWorldUi(): { onNode: (n: MapNode) => void; onEncounter: (e: E
   }, [rivals.notes]);
   useEffect(() => () => { if (toastTimer.current) window.clearTimeout(toastTimer.current); }, []);
 
-  const onNode = (node: MapNode) => {
-    if (node.kind === "shadow") { setShadow(node.region); return; }
-    const target = nodeTarget(node);
-    if (!target) return;
-    if (target.to === "/stigen") void navigate({ to: "/stigen", search: { boss: target.boss } });
-    else if (target.to === "/kino") void navigate({ to: "/kino", search: { klipp: undefined } });
-    else void navigate({ to: target.to });
+  const run = (a: Action) => {
+    if (a.type === "go") {
+      if (a.to === "/stigen") void navigate({ to: "/stigen", search: { boss: a.boss } });
+      else if (a.to === "/kino") void navigate({ to: "/kino", search: { klipp: undefined } });
+      else void navigate({ to: a.to });
+    } else if (a.type === "sheet") {
+      if (a.sheet === "encounter" && a.arg) setEnc(a.arg);
+      else if (a.sheet === "shadow" && a.arg) setShadow(Number(a.arg));
+      else if (a.sheet === "inbox") { setInbox(true); markNotesRead(); }
+      else if (a.sheet === "settings") setSettings(true);
+      else if (a.sheet === "chest") openChestToday();
+    }
   };
-  const onEncounter = (e: Encounter) => setEnc(e.id);
+  const act = (id: string) => run(liveAction(id));
   const active = rivals.encounters.find((e) => e.id === enc);
-  const start = (e: Encounter) => { setEnc(null); void navigate({ to: "/parti", search: { opp: `rival:${e.rival}`, elo: undefined, tc: e.tc, color: e.color, tour: undefined, round: undefined, enc: e.id } }); };
 
   const ui = (
     <>
       {toast && (
-        <button type="button" className="world__toast" onClick={() => { setToast(null); if (toast.enc && rivals.encounters.some((e) => e.id === toast.enc)) setEnc(toast.enc); else setInbox(true); }} data-testid="world-toast">
+        <button type="button" className="world__toast" onClick={() => { setToast(null); if (toast.enc && rivals.encounters.some((e) => e.id === toast.enc)) setEnc(toast.enc); else { setInbox(true); markNotesRead(); } }} data-testid="world-toast">
           <span className="world__bang" aria-hidden>!</span><span className="min-w-0 truncate">{toast.text}</span>
         </button>
       )}
-      {active && <EncounterSheet e={active} onClose={() => setEnc(null)} onPlay={() => start(active)} onDecline={() => { declineEncounter(active.id); setEnc(null); }} />}
+      {active && <EncounterSheet e={active} onClose={() => setEnc(null)} onPlay={() => { setEnc(null); void navigate({ to: "/parti", search: { opp: `rival:${active.rival}`, elo: undefined, tc: active.tc, color: active.color, tour: undefined, round: undefined, enc: active.id } }); }} onDecline={() => { declineEncounter(active.id); setEnc(null); }} />}
       {shadow !== null && <ShadowSheet region={shadow} beaten={rivals.shadow.includes(shadow)} onClose={() => setShadow(null)} onPlay={() => { const n = shadow; setShadow(null); void navigate({ to: "/parti", search: { opp: shadowOpponentId(n), elo: undefined, tc: "15+10", color: "r", tour: undefined, round: undefined, enc: undefined } }); }} />}
       {inbox && <InboxSheet onClose={() => setInbox(false)} onOpen={(id) => { setInbox(false); setEnc(id); }} />}
+      {settings && <SettingsSheet onClose={() => setSettings(false)} />}
     </>
   );
-  return { onNode, onEncounter, openInbox: () => { setInbox(true); markNotesRead(); }, ui };
+  return { act, ui };
+}
+
+/** What used to sit in the side menu: sound, theme, saving and signing out. */
+function SettingsSheet({ onClose }: { onClose: () => void }) {
+  return (
+    <Sheet label="Innstillinger" onClose={onClose}>
+      <p className="celebrate__eyebrow">Huset mitt</p>
+      <h2 className="celebrate__title">Innstillinger</h2>
+      <div className="mt-5 space-y-4 text-left text-sm">
+        <div className="flex items-center justify-between gap-3"><span>Spillyd</span><MuteToggle /></div>
+        <div className="flex items-center justify-between gap-3"><span>Tema</span><ThemeToggle /></div>
+        <div className="flex items-center justify-between gap-3"><span>Lagring</span><SyncStatus /></div>
+        <div className="flex items-center justify-between gap-3"><span>Konto</span><LogoutButton /></div>
+      </div>
+      <Button className="mt-6 w-full" variant="outline" onClick={onClose}>Lukk</Button>
+    </Sheet>
+  );
 }
 
 function Sheet({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
@@ -201,41 +213,5 @@ function InboxSheet({ onClose, onOpen }: { onClose: () => void; onOpen: (encId: 
       </div>
       <Link to="/rivaler" className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-primary underline-offset-4 hover:underline" onClick={onClose}><BookOpen className="size-4" /> Rivalboken · {book.met}/{book.total} møtt</Link>
     </Sheet>
-  );
-}
-
-/** The bell in the home header: unread events and waiting requests. */
-export function RivalBell({ onOpen }: { onOpen: () => void }) {
-  const rivals = useRivals();
-  const n = Math.max(unread(rivals), pendingRequests(rivals).length);
-  return (
-    <button type="button" onClick={onOpen} className="world__bell" aria-label={n ? `${n} nye varsler` : "Varsler"} data-testid="rival-bell">
-      <Bell className="size-5" />{n > 0 && <span className="world__bell-dot">{n}</span>}
-    </button>
-  );
-}
-
-/** The home screen's window on the world: the region he is in, alive. The controller comes from the page so the header bell opens the same inbox. */
-export function WorldHero({ day, controller }: { day: string; controller: ReturnType<typeof useWorldUi> }) {
-  const world = useWorld(day);
-  const rivals = useRivals();
-  const { onNode, onEncounter, ui } = controller;
-  if (!world) return <section className="world__hero world__hero--empty" aria-hidden />;
-  const cur = world.view.find((v) => v.state === "current") ?? world.view[0]!;
-  const win = heroWindow(cur.nodes, world.here?.id);
-  const ahead = cur.nodes.slice(win.to).map((x) => x.title);
-  return (
-    <section className="world__hero" aria-label="Veien til 2000">
-      <div className="world__hero-top">
-        <div className="min-w-0"><p className="eyebrow">Veien til 2000 · region {cur.region.n} av {REGIONS.length}</p><p className="truncate text-lg font-bold">{cur.region.name}</p></div>
-        <Link to="/kart" className="chip shrink-0 border-primary/50 py-1.5 text-primary" data-testid="open-map"><MapIcon className="size-4" /> Hele kartet</Link>
-      </div>
-      <div className="world__frame">
-        <RegionScene view={cur} window={win} hereId={world.here?.id} encounters={rivals.encounters} rivals={rivals} onNode={onNode} onEncounter={onEncounter} />
-        {ui}
-      </div>
-      {ahead.length > 0 && <p className="mt-2 text-center text-xs text-muted-foreground">Lenger opp i {cur.region.name}: {ahead.join(" · ")}</p>}
-      <div className="world__pips" aria-hidden>{world.view.map((v) => <i key={v.region.n} className={`is-${v.state}`} />)}</div>
-    </section>
   );
 }
