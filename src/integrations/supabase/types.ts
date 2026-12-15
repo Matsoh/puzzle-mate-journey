@@ -20,6 +20,7 @@ export type Database = {
           note: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           approved_at?: string
           note?: string | null
@@ -44,6 +45,7 @@ export type Database = {
           status: string
           to_user: string
         }
+        ComputedFields: never
         Insert: {
           color?: string
           created_at?: string
@@ -91,6 +93,7 @@ export type Database = {
           requester: string
           status: string
         }
+        ComputedFields: never
         Insert: {
           addressee: string
           created_at?: string
@@ -130,6 +133,7 @@ export type Database = {
           text: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           game_id: string
@@ -181,6 +185,7 @@ export type Database = {
           white: string
           white_ms: number
         }
+        ComputedFields: never
         Insert: {
           black: string
           black_ms: number
@@ -256,6 +261,7 @@ export type Database = {
           wins: number
           xp: number
         }
+        ComputedFields: never
         Insert: {
           avatar?: Json | null
           beaten?: number
@@ -298,21 +304,22 @@ export type Database = {
       }
       user_state: {
         Row: {
-          data: Json
+          data: NonNullable<Json>
           revision: number
           store_key: string
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
-          data: Json
+          data: NonNullable<Json>
           revision?: number
           store_key: string
           updated_at?: string
           user_id?: string
         }
         Update: {
-          data?: Json
+          data?: NonNullable<Json>
           revision?: number
           store_key?: string
           updated_at?: string
@@ -411,8 +418,8 @@ export type Database = {
           isSetofReturn: false
         }
       }
-      gen_friend_code: { Args: never; Returns: string }
-      is_approved_player: { Args: never; Returns: boolean }
+      gen_friend_code: { Args: Record<PropertyKey, never>; Returns: string }
+      is_approved_player: { Args: Record<PropertyKey, never>; Returns: boolean }
       play_move: {
         Args: {
           p_fen: string
