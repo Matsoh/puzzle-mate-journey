@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AvatarRouteImport } from './routes/avatar'
+import { Route as EventyrRouteImport } from './routes/eventyr'
 import { Route as FremgangRouteImport } from './routes/fremgang'
 import { Route as FrittRouteImport } from './routes/fritt'
 import { Route as InnloggingRouteImport } from './routes/innlogging'
@@ -38,6 +39,11 @@ const IndexRoute = IndexRouteImport.update({
 const AvatarRoute = AvatarRouteImport.update({
   id: '/avatar',
   path: '/avatar',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EventyrRoute = EventyrRouteImport.update({
+  id: '/eventyr',
+  path: '/eventyr',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FremgangRoute = FremgangRouteImport.update({
@@ -134,6 +140,7 @@ const SpillerIdRoute = SpillerIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/avatar': typeof AvatarRoute
+  '/eventyr': typeof EventyrRoute
   '/fremgang': typeof FremgangRoute
   '/fritt': typeof FrittRoute
   '/innlogging': typeof InnloggingRoute
@@ -156,6 +163,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/avatar': typeof AvatarRoute
+  '/eventyr': typeof EventyrRoute
   '/fremgang': typeof FremgangRoute
   '/fritt': typeof FrittRoute
   '/innlogging': typeof InnloggingRoute
@@ -179,6 +187,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/avatar': typeof AvatarRoute
+  '/eventyr': typeof EventyrRoute
   '/fremgang': typeof FremgangRoute
   '/fritt': typeof FrittRoute
   '/innlogging': typeof InnloggingRoute
@@ -203,6 +212,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/avatar'
+    | '/eventyr'
     | '/fremgang'
     | '/fritt'
     | '/innlogging'
@@ -225,6 +235,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/avatar'
+    | '/eventyr'
     | '/fremgang'
     | '/fritt'
     | '/innlogging'
@@ -247,6 +258,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/avatar'
+    | '/eventyr'
     | '/fremgang'
     | '/fritt'
     | '/innlogging'
@@ -270,6 +282,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AvatarRoute: typeof AvatarRoute
+  EventyrRoute: typeof EventyrRoute
   FremgangRoute: typeof FremgangRoute
   FrittRoute: typeof FrittRoute
   InnloggingRoute: typeof InnloggingRoute
@@ -304,6 +317,13 @@ declare module '@tanstack/react-router' {
       path: '/avatar'
       fullPath: '/avatar'
       preLoaderRoute: typeof AvatarRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/eventyr': {
+      id: '/eventyr'
+      path: '/eventyr'
+      fullPath: '/eventyr'
+      preLoaderRoute: typeof EventyrRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/fremgang': {
@@ -438,6 +458,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AvatarRoute: AvatarRoute,
+  EventyrRoute: EventyrRoute,
   FremgangRoute: FremgangRoute,
   FrittRoute: FrittRoute,
   InnloggingRoute: InnloggingRoute,

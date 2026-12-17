@@ -9,6 +9,7 @@ import { CoachBubble } from "@/components/CoachAvatar";
 import { getPuzzle, pickDaily, PUZZLES, themeLabels, type Puzzle } from "@/lib/puzzles";
 import { getProgress, markActive, today, updateProgress, useProgress, withHistoryPoint } from "@/lib/progress";
 import { puzzleCoins } from "@/lib/economy";
+import { withChessCoins } from "@/lib/adventure";
 import { withMotifs } from "@/lib/collection";
 import { announceDiscovery, celebrateBadges, celebrateDiff } from "@/lib/celebrate";
 import { K_PUZZLE, newRating, XP } from "@/lib/rules";
@@ -91,7 +92,8 @@ function Puzzles() {
   );
 }
 
-function PuzzlePlayer({ puzzle, alreadyRated, onNext }: { puzzle: Puzzle; alreadyRated: boolean; onNext: () => void }) {
+/** One puzzle. `onResult` (optional) hears whether it was solved at the first try – the adventure's puzzle stations use it. */
+export function PuzzlePlayer({ puzzle, alreadyRated, onNext, onResult }: { puzzle: Puzzle; alreadyRated: boolean; onNext: () => void; onResult?: (solved: boolean) => void }) {
   const solution = puzzle.moves.split(" ");
   const chess = useRef(new Chess(puzzle.fen));
   const [fen, setFen] = useState(puzzle.fen);
@@ -122,7 +124,9 @@ function PuzzlePlayer({ puzzle, alreadyRated, onNext }: { puzzle: Puzzle; alread
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const told = useRef(false);
   const rate = (solved: boolean) => {
+    if (!told.current) { told.current = true; onResult?.(solved); }
     if (rated.current) return;
     rated.current = true;
     updateProgress((p0) => {
@@ -133,13 +137,14 @@ function PuzzlePlayer({ puzzle, alreadyRated, onNext }: { puzzle: Puzzle; alread
       let p = {
         ...p0,
         puzzleRating: r,
-        coins: p0.coins + paid,
         xp: p0.xp + (solved ? XP.puzzleSolved : XP.puzzleFailed),
         puzzlesSolved: p0.puzzlesSolved + (solved ? 1 : 0),
         puzzlesTried: p0.puzzlesTried + 1,
         seenPuzzles: [...new Set([...p0.seenPuzzles, puzzle.id])],
         daily: p0.daily ? { ...p0.daily, results: { ...p0.daily.results, [puzzle.id]: solved ? "solved" : "failed" } } : p0.daily,
       } as typeof p0;
+      // Coins won on puzzles count towards the adventure's Elo number.
+      p = withChessCoins(p, paid);
       const done = p.daily && p.daily.ids.every((id) => p.daily!.results[id]);
       if (done) p.xp += XP.dailyAllDone;
       if (solved) {

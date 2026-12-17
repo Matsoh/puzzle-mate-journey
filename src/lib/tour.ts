@@ -4,6 +4,7 @@
 // Tobias's own games are played in /parti like the ladder; only the result
 // comes back here.
 import type { TimeControl } from "@/components/GameSetup";
+import { withChessCoins } from "./adventure";
 import type { Progress } from "./progress";
 import type { Opponent } from "./opponents";
 import { tcToMs } from "./tournament";
@@ -328,15 +329,15 @@ export function withTourPrize(p: Progress, t: Tour): Progress {
   if (p.credits[id] !== undefined || !t.finishedAt) return p;
   const place = placeOf(t, myIndex(t));
   const prize = prizeFor(place);
-  return {
+  // Tournament prizes are won at the board, so they count towards the adventure's Elo number too.
+  return withChessCoins({
     ...p,
     xp: p.xp + prize.xp,
-    coins: p.coins + prize.coins,
     credits: { ...p.credits, [id]: prize.xp },
     tourPlayed: (p.tourPlayed ?? 0) + 1,
     tourWins: (p.tourWins ?? 0) + (place === 1 ? 1 : 0),
     tourPodiums: (p.tourPodiums ?? 0) + (place <= 3 ? 1 : 0),
-  };
+  }, prize.coins);
 }
 
 /** A tournament bot shaped like a ladder opponent, so /parti and the avatars work unchanged. Cached: the game screen keys effects on object identity. */

@@ -38,6 +38,8 @@ export type Progress = {
   coins: number;
   /** True when the player has chosen not to be seen by friends in the world. */
   worldHidden?: boolean;
+  /** Eventyret: verden, sjakkmynter i verdenen (gir Elo) og hva som er slått. Se adventure.ts. */
+  adventure?: import("./adventure").AdventureState;
   /** Village saves are scoped to the signed-in player. */
   village?: Record<string, string>;
   villageHero?: import("./village").VillageHero;

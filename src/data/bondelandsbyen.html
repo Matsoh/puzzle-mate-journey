@@ -445,6 +445,10 @@ dialog .action{width:100%;margin-top:18px}
 .challenger.live i{width:min(var(--s,54px),44px);height:min(var(--s,54px),44px)}
 .challenger.live.secret i,.challenger.live.shadow i,.challenger.live.gate i{display:none}
 .challenger.live:after{content:"";position:absolute;top:100%;left:50%;width:var(--w,60px);height:var(--h,0px);transform:translateX(-50%)}
+.challenger.adv i{display:none}
+.challenger.adv.done em{display:none}
+.challenger.adv.done span{border-color:#7df7ff66;color:#d8fbff}
+.challenger.adv.boss span{border-color:#ffcf3f;font-size:13px;font-weight:800}
 .challenger:hover i,.challenger:focus-visible i{box-shadow:0 0 0 3px #fff,0 8px 16px #0007}
 @keyframes challengerHop{0%,100%{translate:0 0}50%{translate:0 -7px}}
 
@@ -2422,12 +2426,27 @@ const monsterSpots=[[-1.65,3],[1.65,3],[-1.95,-3.5],[1.95,-3.5]];
 // Drifting sparkles around those nobody knows yet. Placed by a fixed pattern, so the seeded scenery is untouched.
 for(let i=0;i<18;i++){const a=i*2.4,r=.42+.5*(i*7%5)/4;spark(sin(a)*r,.15+1.45*(i*5%9)/8,cos(a)*r,.2+.05*(i%4),[0xb08cff,0x7df7ff,0xffffff][i%3],1)}
 const monsterAura=batch('monsterAura');monsterAura.glow=true;monsterAura.zone=2;
-const monsters=monsterSpots.map(([x,z],i)=>{
- const b={id:'monster'+i,zone:2,verts:new Float32Array(0),at:[x,-999,z],yaw:0,tilt:0,scale:1,reuse:true,hidden:true,mesh:null,frame:0,blend:0};
- const aura={id:'monsterAura'+i,zone:2,glow:true,verts:monsterAura.verts,at:[x,-999,z],yaw:0,tilt:0,scale:1,reuse:true,hidden:true};
+// THE ADVENTURE · In Gaffelskogen the same slots hold the creatures of the adventure (world().adventure.scenes.forest):
+// station j stands at forestSpots[j] along the path – before the bridge, on it, and deep in the forest; the last is the boss.
+// Who they are, what is open and what a tap means is the app's business; the spots and the staging are graphics.
+const forestSpots=[[-2.2,4.3],[2.3,3],[-2.6,1.9],[2.4,.4],[1.05,-4.2],[-1.05,-8],[-2,-12.6],[1.9,-12.9],[-2.3,-15.5],[2.2,-17],[-2.2,-18.8],[2.1,-20.4],[0,-22.5]];
+const monsters=[...monsterSpots.map(s=>[2,...s]),...forestSpots.map(s=>[0,...s])].map(([zone,x,z],i)=>{
+ const b={id:'monster'+i,zone,verts:new Float32Array(0),at:[x,-999,z],yaw:0,tilt:0,scale:1,reuse:true,hidden:true,mesh:null,frame:0,blend:0};
+ const aura={id:'monsterAura'+i,zone,glow:true,verts:monsterAura.verts,at:[x,-999,z],yaw:0,tilt:0,scale:1,reuse:true,hidden:true};
  batches.push(b,aura);
- return {b,aura,x,z,key:'',secret:false,mesh:null,yaw:atan2(-x,-z),rise:0,hop:0,near:false,phase:i*1.9,top:0,shown:false}
+ return {zone,b,aura,x,z,key:'',secret:false,done:false,boss:false,label:'',goal:null,placed:zone===2,mesh:null,yaw:zone===2?atan2(-x,-z):0,rise:0,hop:0,near:false,phase:i*1.9,top:0,shown:false}
 });
+// (A function, and careful: it is asked before the host port further down exists.)
+function advOn(){try{return !!(host&&W()?.adventure)}catch{return false}}
+// A forest spot is only a wish: the first time the forest is shown, each creature steps aside to open ground off the trees.
+function settle(m){
+ const free=(x,z)=>[[0,0],[.7,0],[-.7,0],[0,.7],[0,-.7]].every(([a,b])=>walkable(x+a,z+b,3))&&trees.every(([X,Z,r])=>hypot(x-X,z-Z)>r+1);
+ m.placed=true;
+ for(let r=0;r<3.3;r+=.25)for(let k=0;k<(r?12:1);k++){
+  const a=k*TAU/12+m.phase,x=m.x+sin(a)*r,z=m.z+cos(a)*r;
+  if(free(x,z)){m.x=x;m.z=z;return}
+ }
+}
 const monsterMeshes=new Map();let monsterAsked=0,monsterClock=0;
 function adoptMesh(m){
  // Copy into this document's own arrays and check the shape once. A figure that does not add up is never drawn.
@@ -2443,13 +2462,20 @@ function adoptMesh(m){
  }catch{return null}
 }
 function monsterSync(now){
- // Twice a second: who stands on the square, and has the app got their figures ready?
+ // Twice a second: who stands on the square and along the forest path, and has the app got their figures ready?
  if(now-monsterAsked<500)return;monsterAsked=now;
- const list=host?.mesh?(W()?.challengers||[]).slice(0,4):[];
+ const s=host?.mesh?W():null,town=(s?.challengers||[]).slice(0,4),forest=s?.adventure?.scenes?.forest||[];
  monsters.forEach((m,i)=>{
-  const c=list[i],name=c&&typeof c.figure==='string'?c.figure:'';
+  // A locked station is not there yet: its creature pops up the moment the app opens it.
+  let c=m.zone===2?town[i]:forest[i-monsterSpots.length];
+  if(c&&c.state==='locked')c=null;
+  const name=c&&typeof c.figure==='string'?c.figure:'';
   if(m.key!==(c?c.id:'')){m.key=c?c.id:'';m.rise=0}
-  m.secret=!!(c&&c.secret);
+  m.secret=!!(c&&c.secret);m.done=!!c&&c.state==='done';m.boss=!!(c&&c.boss);m.label=c?String(c.name||''):'';
+  if(m.zone===0){
+   if(!m.placed&&state.zone===0)settle(m);
+   m.goal=c?{x:m.x,z:m.z,radius:2.3,label:(m.done?'Omkamp mot ':'Møt ')+m.label,title:m.label+(m.done?' vil ha omkamp':m.boss?' har våknet!':' venter'),act:c.id}:null
+  }
   let mesh=name?monsterMeshes.get(name):null;
   if(mesh===undefined){
    let raw=null;try{raw=host.mesh(name)}catch{}
@@ -2462,23 +2488,27 @@ function poseMonsters(t,cam,edit){
  const dt=clamp(t-monsterClock,0,.1);monsterClock=t;monsterAura.hidden=true;
  for(const m of monsters){
   const {b,aura,mesh}=m;
+  if(m.zone!==state.zone){b.hidden=aura.hidden=true;continue}
   if(!mesh||edit){b.hidden=aura.hidden=true;m.rise=0;m.top=0;m.shown=false;continue}
   // Pops up with a small bounce, turns to the player, and hops once when the player comes close.
-  const d=hypot(state.x-m.x,state.z-m.z),ground=hypot(m.x,m.z)<3.93?.054:0;
+  const d=hypot(state.x-m.x,state.z-m.z),ground=m.zone===2?(hypot(m.x,m.z)<3.93?.054:0):terrainAt(m.x,m.z);
   m.rise=min(1,m.rise+dt*1.5);
-  const want=d<8?atan2(state.x-m.x,state.z-m.z):atan2(-m.x,-m.z);
+  const want=d<8?atan2(state.x-m.x,state.z-m.z):m.zone===2?atan2(-m.x,-m.z):0;
   m.yaw+=atan2(sin(want-m.yaw),cos(want-m.yaw))*(1-Math.exp(-dt*4.5));
-  const close=d<2.1;if(close&&!m.near)m.hop=1;m.near=close;m.hop=max(0,m.hop-dt*2.4);
+  const close=d<2.1;if(close&&!m.near&&!m.done)m.hop=1;m.near=close;m.hop=max(0,m.hop-dt*2.4);
   const clip=mesh.clips[0],at=clip.seconds>0?((t+m.phase)/clip.seconds%1)*clip.frames:0;
   b.mesh=mesh;b.frame=clip.first+floor(at)%clip.frames;b.blend=at-floor(at);
-  const grow=1-pow(1-m.rise,3),size=mesh.scale*grow*(1+.2*sin(m.rise*Math.PI));
+  const grow=(1-pow(1-m.rise,3))*(m.done?.84:1),size=mesh.scale*grow*(1+.2*sin(m.rise*Math.PI));
   const lift=ground+mesh.hover*grow*(1+.22*sin(t*1.9+m.phase))+sin(m.hop*Math.PI)*.26;
   // Same rule as the townsfolk: never stand between the camera and the player.
-  const a=sub([m.x,mesh.tall*.5,m.z],cam.pos),ahead=dot(a,cam.look);
-  b.hidden=ahead<.9||ahead<5.35&&abs(dot(a,cam.right))<.75&&abs(dot(a,cam.top))<1.2;
+  b.hidden=false;
+  if(cam){
+   const a=sub([m.x,mesh.tall*.5,m.z],cam.pos),ahead=dot(a,cam.look);
+   b.hidden=ahead<.9||ahead<5.35&&abs(dot(a,cam.right))<.75&&abs(dot(a,cam.top))<1.2
+  }
   m.shown=!b.hidden;m.top=lift+mesh.tall*grow*mesh.mark;
   pose(b,m.x,lift,m.z,m.yaw,0,size);
-  aura.hidden=b.hidden||!m.secret;aura.vao=monsterAura.vao;
+  aura.hidden=b.hidden||m.done||!(m.secret||m.boss);aura.vao=monsterAura.vao;
   if(!aura.hidden)pose(aura,m.x,lift,m.z,0,0,mesh.tall/1.7*grow)
  }
 }
@@ -2488,8 +2518,9 @@ function monsterMark(i){
  return m.top?{x:m.x,z:m.z,y:m.top+.08,live:true,shown:m.shown,h:m.top,w:m.mesh.wide}:{x:hostSlots[i][0],z:hostSlots[i][1],y:1.5,live:false}
 }
 // A creature is solid, but never traps the player: stepping away from it is always allowed.
-function monsterFree(x,z){
- return monsters.every(m=>{if(!m.mesh)return true;const d=hypot(x-m.x,z-m.z);return d>.62||d>=hypot(state.x-m.x,state.z-m.z)})
+// `pad` is the wider berth the guide keeps when it plans a walk, so it never brushes against one and stops.
+function monsterFree(x,z,pad=0){
+ return monsters.every(m=>{if(!m.mesh||m.zone!==state.zone)return true;const d=hypot(x-m.x,z-m.z);return d>.62+pad||d>=hypot(state.x-m.x,state.z-m.z)})
 }
 function arrange(t,aspect){
  const {x,z,yaw,pitch,face,stride,moving,solved,zone,hop,magic}=state;
@@ -2528,6 +2559,7 @@ function arrange(t,aspect){
   const cam=villageCam(t,aspect);
   poseCitizens(t,cam,typeof building!=='undefined'&&building);poseMonsters(t,cam,typeof building!=='undefined'&&building);return cam
  }
+ poseMonsters(t,null,false);
  let dist=aspect<.8?5.64:4.85;
  for(const [u,v,r] of (zone?skyBlocks:colliders)){
   if(r<.48)continue;
@@ -3093,8 +3125,21 @@ dialog.addEventListener('close',()=>{clearTimeout(replyTimer);if(!modal())canvas
 let jumpSpeed=0;
 const gateTrip={x:0,z:-24.2,radius:3.8,label:'Reis til Stjernehavet',title:'Gå gjennom porten'};
 const showWhale={x:0,z:-22,radius:3.8,label:'Se hvalen igjen',title:'Hvalen er hjemme'};
+// Where the adventure points: the creature he stands by (for a game or a rematch), else the next one on the path.
+const advRest={x:0,z:5.2,radius:0,label:'Utforsk',title:'Gaffelskogen',act:''};
+function advGoal(){
+ let next=null,by=null,d=2.3;
+ for(const m of monsters){
+  if(m.zone||!m.goal)continue;
+  const r=hypot(m.x-state.x,m.z-state.z);
+  if(r<d){d=r;by=m}
+  if(!m.done&&(!next||m.boss))next=m
+ }
+ return (by||next)?.goal||advRest
+}
 function goal(){
  if(inTown())return doors[homeAim];
+ if(!state.zone&&advOn())return advGoal();
  const n=pending();if(n>=0)return gates[n];
  if(!state.zone&&state.solved>=3)return gateTrip;
  if(state.solved>=6)return showWhale;
@@ -3105,7 +3150,8 @@ function travel(zone,boot=false){
  cancelWalk();
  if(zone!==2)progress.zone=zone;
  homeAim=0;autoTown=false;airUsed=false;
- Object.assign(state,{zone,x:0,z:6.55,yaw:0,pitch:zone?-.115:-.182,face:.068,stride:0,moving:0,idle:4,magic:boot?0:2,hop:0,solved:progress.done,finale:0});
+ // In the adventure the whole forest is open from the start; the creatures are what stands in the way.
+ Object.assign(state,{zone,x:0,z:6.55,yaw:0,pitch:zone?-.115:-.182,face:.068,stride:0,moving:0,idle:4,magic:boot?0:2,hop:0,solved:zone===0&&advOn()?3:progress.done,finale:0});
  jumpSpeed=0;
  if(!boot){
   const f=$('flash');f.classList.remove('travel');void f.offsetWidth;f.classList.add('travel');
@@ -3135,6 +3181,7 @@ function startFinale(){
 function interact(){
  if(modal()||state.finale||!near())return;
  if(inTown()){enterPlace(homeAim);return}
+ if(!state.zone&&advOn()){const g=goal();if(g.act)hostAct(g.act);return}
  if(pending()>=0){welcome(pending());return}
  if(goal()===gateTrip)travel(1);
  else if(goal()===showWhale)startFinale();
@@ -3162,7 +3209,15 @@ function refresh(){
  $('counter').textContent='Stjerner · '+earned+' av 3';
  $('target').hidden=false;$('face').lastChild.textContent='Vis vei';
  $('act').hidden=true;
- $('act').innerHTML='<svg viewBox="0 0 24 24"><path d="m12 2 8 10-8 10-8-10Z"/><circle cx="12" cy="12" r="2.4"/></svg>'+goal().label+'<kbd>E</kbd>';
+ $('act').innerHTML='<svg viewBox="0 0 24 24"><path d="m12 2 8 10-8 10-8-10Z"/><circle cx="12" cy="12" r="2.4"/></svg>'+safeText(goal().label)+'<kbd>E</kbd>';
+ const A=!inTown()&&!state.zone&&host?W()?.adventure:null;
+ if(A){
+  // The adventure's own numbers come from the app: stars, the Elo number and what to do next.
+  $('counter').textContent=A.name+' · ★ '+A.stars+'/'+A.starsTotal;
+  $('goal').textContent='Elo '+A.elo+' · '+A.next;
+  [...$('seals').children].forEach((e,i)=>e.classList.toggle('lit',A.stars*3>=A.starsTotal*(i+1)));
+  $('words').textContent=A.mike
+ }
  townHUD()
 }
 
@@ -3219,6 +3274,7 @@ function keep(){
  $('folk').setAttribute('aria-label',$('folk').title)
 }
 function pending(){
+ if(advOn())return -1;
  return visitors.findIndex((v,i)=>v.stage===progress.done&&!records[i].passed&&state.zone===+(v.stage>=3))
 }
 function syncVisitors(){
@@ -3226,8 +3282,8 @@ function syncVisitors(){
  if(n!==travellerState.active){
   travellerState.active=n;travellerState.arrive=nearTime=0;
  }
- travellerState.buddy=buddy;
- travellerState.memories=records.reduce((mask,e,i)=>mask|(e.passed?1<<i:0),0);
+ travellerState.buddy=advOn()?-1:buddy;
+ travellerState.memories=advOn()?0:records.reduce((mask,e,i)=>mask|(e.passed?1<<i:0),0);
  if(n>=0)$('words').textContent=visitors[n].line;
  keep()
 }
@@ -3848,17 +3904,24 @@ function bindHost(){for(const b of $('townBody').querySelectorAll('[data-act]'))
 // Today's chest floats over the centre of the board.
 const hostSlots=[[-2.612,2.612],[2.612,2.612],[-2.612,-2.612],[2.612,-2.612]],hostMarks=new Map();
 function hostPins(cam){
- const s=W(),list=(s?.challengers||[]).slice(0,4).map((c,i)=>({...c,...monsterMark(i)}));
- if(s?.hud?.chestReady)list.push({id:'chest',kind:'chest',name:'Dagens kiste',img:null,secret:false,x:0,z:0,y:1.15});
+ const s=W();let list=[];
+ if(inTown()){
+  list=(s?.challengers||[]).slice(0,4).map((c,i)=>({...c,...monsterMark(i)}));
+  if(s?.hud?.chestReady)list.push({id:'chest',kind:'chest',name:'Dagens kiste',img:null,secret:false,x:0,z:0,y:1.15})
+ }else if(!state.zone){
+  // A creature whose figure has not arrived yet still gets its name tag, so it can always be tapped.
+  list=monsters.filter(m=>m.zone===0&&m.key).map(m=>({id:m.key,kind:'adv'+(m.done?' done':'')+(m.boss?' boss':''),name:(m.done?'★ ':'')+m.label,img:null,secret:false,x:m.x,z:m.z,y:m.top?m.top+.08:terrainAt(m.x,m.z)+1.5,live:!!m.top,shown:m.shown,h:m.top?m.top-terrainAt(m.x,m.z):0,w:m.mesh?m.mesh.wide:1}))
+ }
  const live=new Set(list.map(c=>c.id));
  for(const [id,el] of hostMarks)if(!live.has(id)){el.remove();hostMarks.delete(id)}
  for(const c of list){
   let el=hostMarks.get(c.id);
+  if(el&&el.dataset.k!==c.kind+'|'+c.name){el.remove();hostMarks.delete(c.id);el=null}
   if(!el){
    el=document.createElement('button');el.className='challenger '+c.kind+(c.secret?' secret':'');
    el.innerHTML='<em>!</em><i>'+(c.img?'<img alt="" src="'+safeText(c.img)+'">':'')+'</i><span>'+safeText(c.name)+'</span>';
    el.setAttribute('aria-label',c.kind==='chest'?'Åpne dagens kiste':'Utfordrer: '+c.name);el.onclick=()=>hostAct(c.id);
-   $('townPins').append(el);hostMarks.set(c.id,el)
+   el.dataset.k=c.kind+'|'+c.name;$(inTown()?'townPins':'palPins').append(el);hostMarks.set(c.id,el)
   }
   const offset=sub([c.x,c.y,c.z],cam.pos),z=dot(offset,cam.look);
   if(z<1.4||z>24){el.hidden=true;continue}
@@ -3904,11 +3967,11 @@ function roadHeader(){
 }
 function hostRoad(s){
  const h=s.hud;
- townView('Veien til 2000 Elo','Du har '+h.rating+' Elo. '+(h.rating>=h.goal?'Du har nådd 2000 Elo!':(h.goal-h.rating)+' poeng igjen til '+h.goal+'.')+' Nivå '+h.level+' av 7 · '+h.levelName+' · «'+h.motto+'»',
+ townView('Veien til 2000 Elo','Du har '+h.rating+' Elo. '+(h.rating>=h.goal?'Du har nådd 2000 Elo!':(h.goal-h.rating)+' poeng igjen til '+h.goal+'.')+(s.adventure?' Verden '+s.adventure.world+' av 6 · '+s.adventure.name+(s.adventure.toNext?' · '+s.adventure.toNext+' mynter til neste +5':s.adventure.bossAwake?' · '+s.adventure.bossName+' har våknet!':''):' Nivå '+h.level+' av 7 · '+h.levelName+' · «'+h.motto+'»'),
   '<h3 class="eyebrow sectionTitle">I dag'+(h.streak?' · '+h.streak+(h.streak===1?' dag':' dager')+' på rad':'')+'</h3>'+s.today.map(hostCard).join('')+
   (s.challengers.length?'<h3 class="eyebrow sectionTitle">Utfordrere i '+safeText(h.levelName)+'</h3>'+s.challengers.map(challengerCard).join(''):'')+
-  '<h3 class="eyebrow sectionTitle">De sju nivåene</h3><div class="routeRail">'+s.levels.map(l=>'<div class="checkpoint '+(l.state==='past'?'cleared':l.state==='current'?'here':'')+'"><span>'+(l.state==='past'?'✓':l.n)+'</span><div><strong>'+(l.state==='fog'?'???':safeText(l.name))+'</strong><small>'+(l.state==='current'?'Du er her · ':'')+(l.state==='fog'?'Ligger i tåka':safeText(l.motto)+(l.gyms?' · Gymledere '+l.gymsBeaten+'/'+l.gyms:'')+(l.shadowBeaten?' · Skyggen er beseiret':''))+'</small></div><b>'+l.to+'</b></div>').join('')+'</div>'+
-  '<p class="doorNote">Bestå eksamen på Mike Skolen for å åpne neste nivå. På toppen av Mesterborgen venter tronen ved 2000 Elo.</p>'+navFooter());
+  '<h3 class="eyebrow sectionTitle">Eventyret · seks verdener</h3><div class="routeRail">'+(s.adventure?.worlds||[]).map(w=>'<div class="checkpoint '+(w.state==='done'?'cleared':w.state==='current'?'here':'')+'"><span>'+(w.state==='done'?'✓':w.n)+'</span><div><strong>'+safeText(w.name)+'</strong><small>'+(w.state==='current'?'Du er her · ':'')+safeText(w.lesson)+' · Sjef: '+safeText(w.boss)+(w.ready?' · ★ '+w.stars+'/'+w.starsTotal:' · åpner senere')+'</small></div><b>'+w.to+'</b></div>').join('')+'</div>'+
+  '<p class="doorNote">100 mynter du vinner i sjakk – partier og oppgaver – gir +5 Elo. Minisjefen i hver verden åpner den neste. I Mesterborgen venter Kong Magnus på 2000 Elo. Eventyret starter gjennom porten «Fortsett eventyret».</p>'+navFooter());
  bindFooter();hostPanel=roadBook
 }
 function roadBook(){
@@ -4039,7 +4102,7 @@ function walkable(x,z,stage=state.solved){
  if(!stage&&z< -1.58)return false;
  if(z< -1.53&&z> -11.48&&abs(x)>1.84)return false;
  for(let [X,Z,r] of (state.zone?skyBlocks:trees))if((x-X)**2+(z-Z)**2<(r+.34)**2)return false;
- return true;
+ return monsterFree(x,z);
 }
 function clearSegment(a,x,z){
  // Check the complete swept line, including corners of the bridge rails.
@@ -4085,7 +4148,7 @@ function pathToGoal(){
   }
   for(let [i,k] of [[0,-1],[1,0],[-1,0],[0,1],[1,-1],[-1,-1],[1,1],[-1,1]]){
    let x=a.x+.32*i,z=a.z+.32*k,id=round(x*10)*1000+round(z*10);
-   if(used.has(id)||!walkable(x,z)||!clearSegment(a,x,z))continue;
+   if(used.has(id)||!walkable(x,z)||!monsterFree(x,z,.32)||!clearSegment(a,x,z))continue;
    used.add(id);queue.push({x,z,prev:a});
   }
  }
@@ -4178,6 +4241,9 @@ function marker(cam){
  const close=near();$('act').hidden=!close||modal()||!!state.finale;
  const el=$('target');
  if(inTown()){el.hidden=true;pins(cam);return}
+ hostPins(cam);
+ // In the adventure the prompt follows the creature he stands by.
+ if(r.act!==undefined&&$('act').dataset.act!==r.act){$('act').dataset.act=r.act;refresh()}
  let offset=sub([r.x,terrainAt(r.x,r.z)+(r.n!=null?3.25:r===gateTrip||r===showWhale?4.31:[4.56,3.93,5.11,3.8,4.21,4.21][state.solved]),r.z],cam.pos);
  let depth=dot(offset,cam.look),u=dot(offset,cam.right),v=dot(offset,cam.top),off=false;
  let x=innerWidth*.5*(1+u*cam.lens[0]/max(depth,.1)),y=innerHeight*.5*(1-v*cam.lens[1]/max(depth,.1));

@@ -1,4 +1,4 @@
-Figurene i denne mappa (ninja, yeti, wizard, ghost) er laget fra modellpakka
+Figurene i denne mappa (.gmon) og portrettene av dem (.png) er laget fra modellpakka
 «Ultimate Monsters» av Quaternius – https://quaternius.com/packs/ultimatemonsters.html
 
 Lisens: CC0 1.0 Universal (Public Domain Dedication)
@@ -24,3 +24,4 @@ Lisensfila som fulgte med pakka (License.txt), ordrett:
 Hva vi har gjort med modellene: scripts/monsters.ts leser glTF-filene, baker hvileanimasjonen
 til seks positurer og legger fargene fra pakkas fargekart i hvert hjørne. Resultatet er .gmon-filene
 her (formatet er beskrevet i src/lib/monster-mesh.ts). Originalfilene ligger ikke i repoet.
+Portrettene (.png) er bilder av de samme figurene, tegnet fra .gmon-filene.

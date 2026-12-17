@@ -39,6 +39,7 @@ import { getTour, recordTourResult, useTour } from "@/lib/tour-store";
 import { Trophy, Map as MapIcon, UserPlus } from "lucide-react";
 import { PERSONAS, winBonus, gamesOf, h2h, isRivalOpponent, isShadowOpponent, rivalDef, rivalIntro, rivalOpponent, shadowIntro, shadowOpponent, shadowRegion } from "@/lib/rivals";
 import { winCoins } from "@/lib/economy";
+import { ADV_PREFIX, adventureOf, adventureOpponent, eloOf, gameResult, isAdventureOpponent, stationOf, withChessCoins, WORLDS } from "@/lib/adventure";
 import { answerRequest, getRivals, recordRivalGame, recordShadowWin, useRivals } from "@/lib/rivals-store";
 import { regionOf } from "@/lib/world";
 import { celebrate } from "@/lib/celebrate";
@@ -70,7 +71,8 @@ export const Route = createFileRoute("/parti")({
 });
 
 type Outcome = "win" | "loss" | "draw";
-type Reward = { xp: number; coins: number; ratingBefore: number; ratingAfter: number; badges: Badge[]; levelUp: boolean };
+/** `ratingBefore/After` is the adventure's Elo number (it only goes up); the hidden playing strength is never shown here. */
+type Reward = { xp: number; coins: number; ratingBefore: number; ratingAfter: number; badges: Badge[]; levelUp: boolean; advFirst: boolean; openedWorld: number | null };
 
 
 function fmtClock(ms: number) {
@@ -87,7 +89,11 @@ function Game() {
   const rivalsState = useRivals();
   // Frozen for the whole game: the record (and the hidden rating) changes the moment the game ends.
   const [rivalStart] = useState(() => (rivalId ? { rec: getRivals().recs[rivalId], opp: rivalOpponent(rivalId, getRivals().recs[rivalId], getProgress().rating, today()), text: getRivals().encounters.find((e) => e.id === encId)?.text } : null));
-  const opponent = isRival ? rivalStart?.opp : isShadow && oppId ? shadowOpponent(oppId) : getOpponent(oppId);
+  // A creature from the adventure: strength is fixed when the game starts (bosses are fixed anyway).
+  const isAdv = isAdventureOpponent(oppId);
+  const advId = isAdv ? oppId.slice(ADV_PREFIX.length) : null;
+  const [advStart] = useState(() => (isAdv ? adventureOpponent(oppId, getProgress().rating) : undefined));
+  const opponent = isAdv ? advStart : isRival ? rivalStart?.opp : isShadow && oppId ? shadowOpponent(oppId) : getOpponent(oppId);
   const engineElo = opponent?.elo ?? freeElo ?? 1600;
   const isTour = isTourOpponent(oppId) && !!tourId && tourRound !== undefined;
   // Tournament game: the live tournament must match the link, and the board must still be open.
@@ -134,7 +140,7 @@ function Game() {
       play(outcome === "win" ? "win" : outcome === "loss" ? "lose" : "correct");
       let rw: Reward | null = null;
       const tourGame = isTour && getTour().current?.id === tourId;
-      const offLadder = tourGame || isRival || isShadow;
+      const offLadder = tourGame || isRival || isShadow || isAdv;
       const region = shadowRegion(oppId);
       updateProgress((p0) => {
         const score = outcome === "win" ? 1 : outcome === "draw" ? 0.5 : 0;
@@ -146,11 +152,12 @@ function Game() {
         const bonus = winBonus(p0.credits, oppId, outcome);
         if (bonus) gained += bonus.xp;
         // Coins for beating a worthy opponent (first wins of the day; gym leaders pay a bonus once).
-        const coinsWon = winCoins(p0, today(), { outcome, oppElo: engineElo, firstBeat: !!firstBeat }) + (bonus?.coins ?? 0);
+        // A creature in the adventure pays its own purse (adventure.ts); every other game pays as before.
+        let coinsWon = isAdv ? 0 : winCoins(p0, today(), { outcome, oppElo: engineElo, firstBeat: !!firstBeat }) + (bonus?.coins ?? 0);
+        const eloBefore = eloOf(adventureOf(p0));
         let p = {
           ...p0,
           ...(bonus ? { credits: { ...p0.credits, [bonus.id]: bonus.xp } } : {}),
-          coins: p0.coins + coinsWon,
           xp: p0.xp + gained,
           games: p0.games + 1,
           wins: p0.wins + (outcome === "win" ? 1 : 0),
@@ -159,10 +166,14 @@ function Game() {
           beaten: firstBeat && opponent ? [...p0.beaten, opponent.id] : p0.beaten,
           maxBeatenElo: outcome === "win" ? Math.max(p0.maxBeatenElo, engineElo) : p0.maxBeatenElo,
         };
+        // Coins won at the board count towards the adventure's Elo number, whoever the opponent was.
+        p = withChessCoins(p, coinsWon);
+        let advFirst = false, openedWorld: number | null = null;
+        if (advId) { const r = gameResult(p, advId, outcome, today()); p = r.p; coinsWon = r.reward.coins; advFirst = r.reward.first && outcome === "win"; openedWorld = r.reward.openedWorld; }
         p = withDayGame(withHistoryPoint(markActive(p)), today(), outcome === "win");
         p = withAppGame(p, { id: `app:${Date.now()}`, source: "app", opponent: opponent ? `${opponent.name}${tourGame ? " (turnering)" : isRival ? " (rival)" : ""}` : `Stockfish ${engineElo}`, opponentRating: engineElo, player, result: outcome, moves: game.current.history(), timeClass: tcCfg ? tcClass(tcCfg[0], tcCfg[1]) : "none" });
         const b = applyBadges(p);
-        rw = { xp: gained, coins: coinsWon, ratingBefore: p0.rating, ratingAfter: p.rating, badges: b.earned, levelUp: levelFromXp(p.xp).level > before };
+        rw = { xp: gained, coins: coinsWon, ratingBefore: eloBefore, ratingAfter: eloOf(adventureOf(p)), badges: b.earned, levelUp: levelFromXp(p.xp).level > before, advFirst, openedWorld };
         celebrateDiff(p0, b.progress);
         celebrateBadges(b.earned);
         return b.progress;
@@ -172,9 +183,9 @@ function Game() {
       else if (rivalId) recordRivalGame(rivalId, outcome, engineElo, encId);
       else if (isShadow) {
         if (outcome === "win" && !getRivals().shadow.includes(region)) { recordShadowWin(region); celebrate({ kind: "shadow", region, name: regionOf(region).name, last: region >= 7 }); }
-      } else if (outcome === "win" && opponent) rememberLadderWin(opponent.id, today());
+      } else if (outcome === "win" && opponent && !isAdv) rememberLadderWin(opponent.id, today());
     },
-    [opponent, engineElo, isTour, tourId, tourRound, rivalId, isShadow, encId, oppId],
+    [opponent, engineElo, isTour, tourId, tourRound, rivalId, isShadow, encId, oppId, isAdv, advId],
   );
 
   const checkEnd = useCallback(() => {
@@ -317,12 +328,13 @@ function Game() {
 
   const title = opponent ? opponent.name : `Fritt parti · ${engineElo}`;
   const oppClockIdx = player === "w" ? 1 : 0;
-  const offMap = isRival || isShadow;
+  const offMap = isRival || isShadow || isAdv;
+  const advDef = advId ? stationOf(advId) : undefined;
   const nextOpp = opponent && !isTour && !offMap ? OPPONENTS[OPPONENTS.indexOf(opponent) + 1] : undefined;
   const rDef = rivalId ? rivalDef(rivalId) : undefined;
   const rivalNow = rivalId ? rivalsState.recs[rivalId] : undefined;
-  const mikeIntro = tour && tourRound !== undefined ? boardIntro(tour, tourRound) : rDef ? rivalIntro(rDef, rivalStart?.rec) : isShadow ? shadowIntro(shadowRegion(oppId)) : opponent ? introLine(opponent) : "";
-  const introEyebrow = isTour && tourRound !== undefined ? `Runde ${tourRound + 1} av ${ROUNDS}${tourSeat ? ` · Bord ${tourSeat.no}` : ""}` : isShadow ? `Skyggen · ${regionOf(shadowRegion(oppId)).name}` : rDef ? (gamesOf(rivalStart?.rec) === 0 ? "En mystisk spiller!" : `Omkamp · ${h2h(rivalStart?.rec)}`) : "Neste utfordring";
+  const mikeIntro = tour && tourRound !== undefined ? boardIntro(tour, tourRound) : rDef ? rivalIntro(rDef, rivalStart?.rec) : isShadow ? shadowIntro(shadowRegion(oppId)) : advDef ? advDef.def.mike : opponent ? introLine(opponent) : "";
+  const introEyebrow = isTour && tourRound !== undefined ? `Runde ${tourRound + 1} av ${ROUNDS}${tourSeat ? ` · Bord ${tourSeat.no}` : ""}` : isShadow ? `Skyggen · ${regionOf(shadowRegion(oppId)).name}` : advDef ? `${advDef.def.kind === "boss" ? "Minisjef" : advDef.def.title} · ${advDef.world.name}` : rDef ? (gamesOf(rivalStart?.rec) === 0 ? "En mystisk spiller!" : `Omkamp · ${h2h(rivalStart?.rec)}`) : "Neste utfordring";
   // What the rival says afterwards (the ladder bosses use their own lines).
   const afterLine = !opponent || !result ? "" : rDef ? ((l: string[]) => l[moves.length % l.length] ?? "gg.")(PERSONAS[rDef.persona][result.outcome === "win" ? "lost" : "won"]) : result.outcome === "win" ? opponent.winLine : opponent.line;
   const moveListSan = useMemo(() => moves.map((m) => m.san), [moves]);
@@ -397,7 +409,7 @@ function Game() {
             </div>
             <div className={`bot-bar ${phase === "playing" && game.current.turn() === player ? "is-active" : ""}`}>
               <PlayerAvatar className="size-14" />
-              <span className="min-w-0"><span className="bot-bar__name truncate">{avatarName(getProgress())} {flairEmoji(getProgress().flair)}</span><span className="bot-bar__sub">{getProgress().rating}{phase === "playing" && game.current.turn() === player ? " · ditt trekk" : ""}</span></span>
+              <span className="min-w-0"><span className="bot-bar__name truncate">{avatarName(getProgress())} {flairEmoji(getProgress().flair)}</span><span className="bot-bar__sub">{eloOf(adventureOf(getProgress()))}{phase === "playing" && game.current.turn() === player ? " · ditt trekk" : ""}</span></span>
               {tcCfg && <span className="bot-bar__clock">{fmtClock(clock[oppClockIdx === 0 ? 1 : 0])}</span>}
             </div>
           </section>
@@ -449,9 +461,8 @@ function Game() {
                   <div className="flex flex-wrap justify-center gap-2 pt-2">
                     <span className="chip text-accent">+{reward.xp} XP</span>
                     {reward.coins > 0 && <span className="chip text-gold" data-testid="coins-won">+{reward.coins} 🪙</span>}
-                    <span className="chip">
-                      <TrendingUp className="size-3" /> {reward.ratingBefore} → {reward.ratingAfter} ({reward.ratingAfter >= reward.ratingBefore ? "+" : ""}
-                      {reward.ratingAfter - reward.ratingBefore})
+                    <span className="chip" data-testid="elo-chip">
+                      <TrendingUp className="size-3" /> {reward.ratingAfter > reward.ratingBefore ? `Elo ${reward.ratingBefore} → ${reward.ratingAfter} (+${reward.ratingAfter - reward.ratingBefore})` : `Elo ${reward.ratingAfter}`}
                     </span>
                     {reward.levelUp && <span className="chip text-gold">Nytt nivå!</span>}
                     {reward.badges.map((b) => (
@@ -459,6 +470,7 @@ function Game() {
                     ))}
                   </div>
                 )}
+                {reward?.advFirst && advId && <p className="font-medium text-accent pt-1" data-testid="adv-star">★ {stationOf(advId)?.def.name} er slått{reward.openedWorld && WORLDS[reward.openedWorld - 1] ? ` – veien til ${WORLDS[reward.openedWorld - 1]!.name} er åpen!` : reward.openedWorld ? " – du er en 2000-spiller!" : "!"}</p>}
                 {result.outcome === "win" && nextOpp && <p className="font-medium text-accent pt-1"><LockKeyholeOpen className="inline size-4" /> {nextOpp.name} er låst opp!</p>}
                 {isTour && <p className="font-medium text-accent pt-1"><Trophy className="inline size-4" /> Resultatet er ført i turneringstabellen.</p>}
               </div>
@@ -479,7 +491,7 @@ function Game() {
               {isTour ? (
                 <Link to="/turnering" className="btn-game btn-primary w-full"><Trophy /> Til turneringen – se de andre bordene</Link>
               ) : offMap ? (
-                <Link to="/" className="btn-game btn-primary w-full" data-testid="to-map"><MapIcon /> Tilbake til landsbyen</Link>
+                <Link to="/" className="btn-game btn-primary w-full" data-testid="to-map"><MapIcon /> {isAdv ? "Tilbake til eventyret" : "Tilbake til landsbyen"}</Link>
               ) : (
                 <div className="grid grid-cols-2 gap-3">
                   <Button variant="outline" className="" onClick={() => window.location.reload()}><RotateCcw /> Omkamp</Button>

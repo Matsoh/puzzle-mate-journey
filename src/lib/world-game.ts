@@ -4,6 +4,7 @@
 // hus, utfordrerne på torget, de sju nivåene), og `actionOf` sier hva et trykk
 // betyr. 3D-fila tegner og kaller `act(id)` – den regner aldri ut regler selv.
 // Ren logikk; testet i world-game.test.ts.
+import { ADV_PREFIX, adventureView, stationOf, stationState, adventureOf, type AdventureView } from "./adventure";
 import { avatarName } from "./avatar";
 import { chestOpened } from "./chest";
 import { dailyClip, seenOf } from "./cinema";
@@ -44,6 +45,7 @@ export type Challenger = { id: string; kind: "gym" | "rival" | "shadow" | "gate"
 export type LevelView = { n: number; name: string; motto: string; from: number; to: number; state: RegionState; gyms: number; gymsBeaten: number; shadowBeaten: boolean };
 export type Hud = {
   name: string;
+  /** The adventure's Elo number (coins and bosses) – not the hidden playing strength. */
   rating: number;
   goal: number;
   /** The level (region) he stands in, 1–7. */
@@ -63,7 +65,8 @@ export type Hud = {
   /** Friends in the world right now. */
   friends: number;
 };
-export type WorldSnapshot = { v: 2; day: string; hud: Hud; today: Card[]; places: Record<PlaceKey, Card[]>; challengers: Challenger[]; levels: LevelView[] };
+/** `adventure` is the road to 2000: the Elo number, the six worlds and the creatures to draw in each 3D scene (adventure.ts). */
+export type WorldSnapshot = { v: 2; day: string; hud: Hud; today: Card[]; places: Record<PlaceKey, Card[]>; challengers: Challenger[]; levels: LevelView[]; adventure: AdventureView };
 
 /** Where a card can lead inside the app. Every route of the game is reachable from the world. */
 export const ROUTES = {
@@ -73,7 +76,7 @@ export const ROUTES = {
 } as const;
 export type RouteKey = keyof typeof ROUTES;
 export type GamePath = (typeof ROUTES)[RouteKey];
-export type SheetKind = "encounter" | "shadow" | "inbox" | "settings" | "chest" | "friend";
+export type SheetKind = "encounter" | "shadow" | "inbox" | "settings" | "chest" | "friend" | "adventure";
 export type Action =
   | { type: "go"; to: GamePath; boss?: string }
   | { type: "sheet"; sheet: SheetKind; arg?: string }
@@ -148,6 +151,11 @@ export function todayCards(i: GameInput, c: WorldCtx = worldCtx(i)): Card[] {
     id: `quest:${q.id}`, icon: questDone(q) ? "✓" : q.id === "puzzles" ? "♞" : q.id === "win" ? "♛" : "♟",
     title: q.title, sub: questDone(q) ? "Fullført" : `${q.done}/${q.goal} · ${q.hint} · +${q.xp} XP`, ...(questDone(q) ? { tone: "done" as const } : {}),
   }));
+  // The adventure first: the next creature on the road to 2000 (also how the adventure is reached when 3D cannot start).
+  const adv = adventureView(p, p.rating);
+  const here = Object.values(adv.scenes).flat();
+  const nextUp = here.find((s) => s.boss && s.state === "open") ?? here.find((s) => s.state === "open");
+  if (nextUp) out.unshift({ id: nextUp.id, icon: nextUp.boss ? "♚" : nextUp.kind === "puzzle" ? "✦" : "⚔", title: `Eventyret · ${nextUp.name}`, sub: `${adv.name} · ${nextUp.sub}`, tone: nextUp.boss ? "alert" : "gold" });
   const opened = chestOpened(p, day);
   out.push({ id: "chest", icon: "◈", title: opened ? "Dagens kiste er åpnet" : "Åpne dagens kiste", sub: opened ? `Du fikk ${p.chests?.[day] ?? 0} mynter. Ny kiste i morgen.` : "Én kiste hver dag – større sjanse med lang rekke", tone: opened ? "done" : "gold" });
   if (c.examOpen) out.push({ id: "gate", icon: "⛩", title: "Eksamen er åpen i dag", sub: `Bestå, så åpner veien til ${regionOf(Math.min(REGIONS.length, c.cls + 1)).name}`, tone: "alert" });
@@ -211,11 +219,12 @@ export function snapshot(i: GameInput): WorldSnapshot {
   const quests = dailyQuests(p, day);
   const level = Math.min(REGIONS.length, Math.max(1, c.cls));
   const xp = levelFromXp(p.xp);
+  const adv = adventureView(p, p.rating);
   return {
     v: 2,
     day,
     hud: {
-      name: avatarName(p), rating: p.rating, goal: GOAL, level, levelName: regionOf(level).name, motto: regionOf(level).motto,
+      name: avatarName(p), rating: adv.elo, goal: GOAL, level, levelName: regionOf(level).name, motto: regionOf(level).motto,
       xpLevel: xp.level, title: levelTitle(xp.level), streak: liveStreak(p.lastDay, day, p.streak), coins: p.coins ?? 0,
       questsDone: quests.filter(questDone).length, questsTotal: quests.length, chestReady: !chestOpened(p, day),
       mail: unread(i.rivals), challengers: ch.length, friends: i.pals.length,
@@ -224,6 +233,7 @@ export function snapshot(i: GameInput): WorldSnapshot {
     places: placeCards(i, c),
     challengers: ch,
     levels: levels(c),
+    adventure: adv,
   };
 }
 
@@ -241,6 +251,8 @@ export function actionOf(id: string, i: GameInput): Action {
   if (kind === "friend") return i.pals.includes(arg) ? { type: "sheet", sheet: "friend", arg } : { type: "none" };
   if (kind === "quest") { const q = dailyQuests(i.p, i.day).find((x) => x.id === arg); return q ? { type: "go", to: q.to } : { type: "none" }; }
   if (id === "gate") return { type: "go", to: ROUTES.school };
+  // A creature or a puzzle keeper in the adventure: only the ones that are open or already beaten.
+  if (id.startsWith(ADV_PREFIX)) { const sid = id.slice(ADV_PREFIX.length); return stationOf(sid) && stationState(adventureOf(i.p), sid) !== "locked" ? { type: "sheet", sheet: "adventure", arg: sid } : { type: "none" }; }
   if (id === "chest") return chestOpened(i.p, i.day) ? { type: "none" } : { type: "sheet", sheet: "chest" };
   if (id === "inbox" || id === "settings") return { type: "sheet", sheet: id };
   return { type: "none" };

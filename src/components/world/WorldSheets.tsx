@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { BookOpen, Hand, Swords, UserPlus, X } from "lucide-react";
+import { BookOpen, Hand, Puzzle, Swords, UserPlus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BotAvatar } from "@/components/BotAvatar";
 import { MuteToggle } from "@/components/AppHeader";
 import { LogoutButton, SyncStatus } from "@/components/SyncStatus";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { AvatarImage } from "@/components/PlayerAvatar";
+import { ADV_PREFIX, PUZZLE_PASS, PUZZLE_SET, REMATCH_COINS, adventureOf, bossAwake, ceilingOf, eloOf, playElo, stationOf, stationState } from "@/lib/adventure";
 import type { PartKey } from "@/lib/avatar";
+import { monsterPortrait } from "@/lib/monsters";
 import { TIME_CONTROLS, createChallenge, onlineAvailable, type TimeControlId } from "@/lib/online";
 import { refreshOnline, useOnline } from "@/lib/online-store";
 import { ratingLabel } from "@/lib/opponents";
@@ -44,6 +46,7 @@ export function useWorldSheets(): WorldController {
   const [inbox, setInbox] = useState(false);
   const [settings, setSettings] = useState(false);
   const [friend, setFriend] = useState<string | null>(null);
+  const [adv, setAdv] = useState<string | null>(null);
   const [toast, setToast] = useState<Note | null>(null);
   const rating = useRef(p.rating);
   rating.current = p.rating;
@@ -96,6 +99,7 @@ export function useWorldSheets(): WorldController {
       else if (a.sheet === "inbox") { setInbox(true); markNotesRead(); }
       else if (a.sheet === "settings") setSettings(true);
       else if (a.sheet === "friend" && a.arg) setFriend(a.arg);
+      else if (a.sheet === "adventure" && a.arg) setAdv(a.arg);
       else if (a.sheet === "chest") openChestToday();
     }
   };
@@ -114,6 +118,7 @@ export function useWorldSheets(): WorldController {
       {inbox && <InboxSheet onClose={() => setInbox(false)} onOpen={(id) => { setInbox(false); setEnc(id); }} />}
       {settings && <SettingsSheet onClose={() => setSettings(false)} />}
       {friend && <FriendSheet id={friend} onClose={() => setFriend(null)} />}
+      {adv && <AdventureSheet id={adv} onClose={() => setAdv(null)} onPlay={(tc) => { const id = adv; setAdv(null); void navigate({ to: "/parti", search: { opp: ADV_PREFIX + id, elo: undefined, tc, color: "r", tour: undefined, round: undefined, enc: undefined } }); }} onSolve={() => { const id = adv; setAdv(null); void navigate({ to: "/eventyr", search: { s: id } }); }} />}
     </>
   );
   return { act, ui };
@@ -195,6 +200,41 @@ function Sheet({ label, onClose, children }: { label: string; onClose: () => voi
         {children}
       </div>
     </div>
+  );
+}
+
+/** A creature (or a puzzle keeper) in the adventure: who it is, what it teaches, what it pays. */
+function AdventureSheet({ id, onClose, onPlay, onSolve }: { id: string; onClose: () => void; onPlay: (tc: import("@/components/GameSetup").TimeControl) => void; onSolve: () => void }) {
+  const p = useProgress();
+  const s = stationOf(id);
+  const figure = s?.def.figure;
+  if (!s || !figure) return null;
+  const { def, world } = s;
+  const a = adventureOf(p);
+  const state = stationState(a, id);
+  const done = state === "done";
+  const boss = def.kind === "boss";
+  const puzzle = def.kind === "puzzle";
+  return (
+    <Sheet label="Eventyret" onClose={onClose}>
+      <div className="mx-auto grid place-items-center" style={{ height: 150 }}><img src={monsterPortrait(figure)} alt="" width={150} height={150} draggable={false} /></div>
+      <p className="celebrate__eyebrow">{boss ? `Minisjef · ${world.name}` : `${def.title} · ${world.name}`}</p>
+      <h2 className="celebrate__title">{def.name}</h2>
+      <p className="celebrate__sub">{puzzle ? def.style : `Spiller rundt ${playElo(def, p.rating)} · ${def.style}`}</p>
+      <p className="mt-3 text-lg italic">«{done && !puzzle ? def.winLine : def.line}»</p>
+      <p className="mike-bubble mt-3 text-sm" lang="en">{def.mike}</p>
+      <p className="mt-3 text-xs text-muted-foreground">
+        👾 Skapning fra Goblin-verdenen · {puzzle ? `løs ${PUZZLE_PASS} av ${PUZZLE_SET} på første forsøk` : def.tc === "15+10" ? "15 min + 10 s" : "10 min + 5 s"} · {done ? (puzzle ? "løst – øv så mye du vil" : `omkamp gir ${REMATCH_COINS} mynter`) : `${def.coins} mynter første gang`}
+        {boss && !done ? ` · åpner ${world.n < 6 ? "neste verden" : "tronen"}` : ""}
+      </p>
+      {boss && state === "locked" && <p className="mt-2 text-sm font-medium">{def.name} sover til du har {ceilingOf(world)} Elo. Du har {eloOf(a)}{bossAwake(a) ? "" : " – slå monstre og løs gåter for å samle mynter"}.</p>}
+      <div className="mt-5 grid grid-cols-2 gap-3">
+        <Button variant="outline" size="lg" onClick={onClose}>Ikke nå</Button>
+        {puzzle
+          ? <Button size="lg" className="font-bold" onClick={onSolve} data-testid="adv-solve"><Puzzle /> {done ? "Øv igjen" : "Løs gåten"}</Button>
+          : <Button size="lg" className="font-bold" disabled={state === "locked"} onClick={() => onPlay(def.tc)} data-testid="adv-play"><Swords /> {done ? "Omkamp" : boss ? "Utfordre sjefen" : "Spill"}</Button>}
+      </div>
+    </Sheet>
   );
 }
 

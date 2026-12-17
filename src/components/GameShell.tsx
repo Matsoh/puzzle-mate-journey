@@ -15,7 +15,7 @@ const HOUSE: [string, string][] = [
   ["/trener", "Mike Skolen"], ["/treningsparti", "Mike Skolen"], ["/pusler", "Mike Skolen · Oppgaver"], ["/mike", "Mike"],
   ["/stigen", "Spillhuset · Stigen"], ["/parti", "Spillhuset"], ["/fritt", "Spillhuset · Fritt parti"], ["/rivaler", "Spillhuset · Rivalboken"],
   ["/venner", "Spillhuset · Venner"], ["/live", "Spillhuset · Venner"], ["/spiller", "Spillhuset · Venner"],
-  ["/turnering", "Turneringshallen"], ["/kino", "Kinosalen"],
+  ["/turnering", "Turneringshallen"], ["/kino", "Kinosalen"], ["/eventyr", "Eventyret"],
   ["/avatar", "Huset mitt · Avatar"], ["/fremgang", "Huset mitt · Fremgang"], ["/samling", "Huset mitt · Monsterboken"], ["/partier", "Huset mitt · Mine partier"],
 ];
 export const houseOf = (path: string): string => HOUSE.find(([p]) => path === p || path.startsWith(`${p}/`))?.[1] ?? "Goblin Chess";

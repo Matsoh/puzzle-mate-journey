@@ -22,7 +22,7 @@ describe("everything is reachable from the world", () => {
 
   it("leads to every page of the game that a player opens from a menu", () => {
     // Pages reached from inside another page (a game, a training game, a live game, a friend's profile) and the sign-in pages are not places.
-    const inner = new Set(["__root", "index", "parti", "treningsparti", "live.$gameId", "spiller.$id", "innlogging", "tilbakestill-passord"]);
+    const inner = new Set(["__root", "index", "parti", "eventyr", "treningsparti", "live.$gameId", "spiller.$id", "innlogging", "tilbakestill-passord"]);
     const pages = readdirSync("src/routes").filter((f) => f.endsWith(".tsx")).map((f) => f.replace(/\.tsx$/, "")).filter((f) => !inner.has(f));
     const reachable = new Set(Object.values(ROUTES).map((r) => r.slice(1)));
     expect(pages.filter((f) => !reachable.has(f))).toEqual([]);
@@ -65,8 +65,11 @@ describe("friends in the world", () => {
 
 describe("the HUD", () => {
   it("shows the road to 2000 from the same numbers as the rest of the game", () => {
-    const s = snapshot(input({}, { rating: 1612, coins: 42, schoolClass: 2 }));
-    expect(s.hud).toMatchObject({ rating: 1612, goal: GOAL, level: 2, levelName: "Gaffelskogen", coins: 42, questsTotal: 3, chestReady: true });
+    const s = snapshot(input({}, { rating: 1612, coins: 42, schoolClass: 2, adventure: { v: 1, world: 1, coins: 730, cleared: {} } }));
+    // The number is the adventure's Elo (100 chess coins = +5), not the hidden playing strength.
+    expect(s.hud).toMatchObject({ rating: 1535, goal: GOAL, level: 2, levelName: "Gaffelskogen", coins: 42, questsTotal: 3, chestReady: true });
+    expect(s.adventure).toMatchObject({ elo: 1535, world: 1, name: "Gaffelskogen", toNext: 70 });
+    expect(s.adventure.scenes["forest"]![0]).toMatchObject({ id: "adv:w1:nubb", figure: "mushnub", state: "open" });
     expect(s.hud.motto).toBe(CLASSES[1]!.motto);
   });
 
@@ -78,7 +81,7 @@ describe("the HUD", () => {
 describe("today on the square", () => {
   it("lists the three quests, the chest and the school day", () => {
     const cards = todayCards(input());
-    expect(cards.map((c) => c.id)).toEqual(["quest:puzzles", "quest:game", "quest:win", "chest", "go:school"]);
+    expect(cards.map((c) => c.id)).toEqual(["adv:w1:nubb", "quest:puzzles", "quest:game", "quest:win", "chest", "go:school"]);
     expect(cards.find((c) => c.id === "chest")).toMatchObject({ tone: "gold" });
   });
 
@@ -116,6 +119,14 @@ describe("challengers in the level", () => {
     const ch = challengers(input({ rivals }));
     expect(ch.map((c) => `${c.kind}:${c.figure}`)).toEqual(["rival:ninja", "gym:yeti", "shadow:ghost"]);
     expect(ch.every((c) => isMonster(c.figure))).toBe(true);
+  });
+
+  it("opens a creature of the adventure only when it is open or already beaten", () => {
+    const i = input();
+    expect(actionOf("adv:w1:nubb", i)).toEqual({ type: "sheet", sheet: "adventure", arg: "w1:nubb" });
+    expect(actionOf("adv:w1:gorm", i)).toEqual({ type: "none" });
+    expect(actionOf("adv:w1:boss", i)).toEqual({ type: "none" });
+    expect(actionOf("adv:w7:nope", i)).toEqual({ type: "none" });
   });
 
   it("forgets yesterday's challengers", () => {

@@ -17,6 +17,16 @@ const FIGURES: Figure[] = [
   { name: "yeti", file: "Big/glTF/Yeti.gltf", clips: [{ name: "idle", animation: "Idle", frames: 6 }] },
   { name: "wizard", file: "Blob/glTF/Wizard.gltf", clips: [{ name: "idle", animation: "Idle", frames: 6 }] },
   { name: "ghost", file: "Flying/glTF/Ghost.gltf", clips: [{ name: "idle", animation: "Flying_Idle", frames: 6 }] },
+  // Eventyret · Gaffelskogen
+  { name: "mushnub", file: "Blob/glTF/Mushnub.gltf", clips: [{ name: "idle", animation: "Idle", frames: 6 }] },
+  { name: "blob", file: "Blob/glTF/GreenBlob.gltf", clips: [{ name: "idle", animation: "Idle", frames: 6 }] },
+  { name: "bunny", file: "Big/glTF/Bunny.gltf", clips: [{ name: "idle", animation: "Idle", frames: 6 }] },
+  { name: "spiky", file: "Blob/glTF/GreenSpikyBlob.gltf", clips: [{ name: "idle", animation: "Idle", frames: 6 }] },
+  { name: "frog", file: "Big/glTF/Frog.gltf", clips: [{ name: "idle", animation: "Idle", frames: 6 }] },
+  { name: "mushbig", file: "Blob/glTF/Mushnub_Evolved.gltf", clips: [{ name: "idle", animation: "Idle", frames: 6 }] },
+  { name: "birb", file: "Big/glTF/Birb.gltf", clips: [{ name: "idle", animation: "Idle", frames: 6 }] },
+  { name: "orc", file: "Big/glTF/Orc.gltf", clips: [{ name: "idle", animation: "Idle", frames: 6 }] },
+  { name: "mushking", file: "Big/glTF/MushroomKing.gltf", clips: [{ name: "idle", animation: "Idle", frames: 6 }] },
 ];
 
 const pack = process.argv[2];

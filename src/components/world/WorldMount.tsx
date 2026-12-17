@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { getClip } from "@/data/gotham";
+import { adventureOf, eloOf, withChessCoins } from "@/lib/adventure";
 import { ENGINE_ELO_OFFSET, OPPONENTS, isUnlocked } from "@/lib/opponents";
 import { monsterFigure } from "@/lib/monster-store";
 import { getProgress, updateProgress, useProgress } from "@/lib/progress";
@@ -17,7 +18,8 @@ type WorldFrame = HTMLIFrameElement & { goblinVillage?: unknown };
 function profile() {
   const p = getProgress();
   const next = OPPONENTS.find((o, i) => isUnlocked(i, p.beaten) && !p.beaten.includes(o.id));
-  return { hero: villageHeroOf(p), rating: p.rating, cls: p.schoolClass, beaten: p.beaten.length, next: next?.name ?? "", requests: pendingRequests(getRivals()).length };
+  // The number the world shows is the adventure's Elo; the hidden playing strength only picks opponents.
+  return { hero: villageHeroOf(p), rating: eloOf(adventureOf(p)), cls: p.schoolClass, beaten: p.beaten.length, next: next?.name ?? "", requests: pendingRequests(getRivals()).length };
 }
 
 /**
@@ -38,7 +40,9 @@ export function WorldMount({ active, act, onFail }: { active: boolean; act: (id:
     const el = frame.current;
     if (!el) return;
     let alive = true;
-    const port = villagePort(getProgress, updateProgress, (key) => {
+    // Coins won in the village's own lessons and games are chess coins too: they count towards Elo.
+    const save = (f: (p: ReturnType<typeof getProgress>) => ReturnType<typeof getProgress>) => updateProgress((p) => { const next = f(p); const won = next.coins - p.coins; return won > 0 ? withChessCoins({ ...next, coins: p.coins }, won) : next; });
+    const port = villagePort(getProgress, save, (key) => {
       if (Object.hasOwn(destinations, key)) void navigate({ to: destinations[key] });
     });
     el.goblinVillage = {
@@ -90,7 +94,7 @@ export function WorldMount({ active, act, onFail }: { active: boolean; act: (id:
   const rivals = useRivals();
   useEffect(() => {
     try { (frame.current?.contentWindow as WorldWindow | null)?.goblinWorld?.sync?.(); } catch { /* the world is still loading */ }
-  }, [p.coins, p.rating, p.schoolClass, p.villageHero, p.xp, p.chests, p.daily, p.dayStats, rivals.encounters, rivals.notes, rivals.shadow, active]);
+  }, [p.coins, p.rating, p.adventure, p.schoolClass, p.villageHero, p.xp, p.chests, p.daily, p.dayStats, rivals.encounters, rivals.notes, rivals.shadow, active]);
   useEffect(() => {
     try { (frame.current?.contentWindow as WorldWindow | null)?.goblinWorld?.pause?.(!active); } catch { /* the world is still loading */ }
     if (active) frame.current?.focus({ preventScroll: true });
