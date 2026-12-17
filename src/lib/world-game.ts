@@ -4,7 +4,7 @@
 // hus, utfordrerne på torget, de sju nivåene), og `actionOf` sier hva et trykk
 // betyr. 3D-fila tegner og kaller `act(id)` – den regner aldri ut regler selv.
 // Ren logikk; testet i world-game.test.ts.
-import { ADV_PREFIX, adventureView, stationOf, stationState, adventureOf, type AdventureView } from "./adventure";
+import { ADV_PREFIX, adventureView, eloOf, stationOf, stationState, adventureOf, type AdventureView } from "./adventure";
 import { avatarName } from "./avatar";
 import { chestOpened } from "./chest";
 import { dailyClip, seenOf } from "./cinema";
@@ -20,6 +20,13 @@ import { ROUNDS, podiums, tierFor, tierInfo, tierOpen, type TourState } from "./
 import { REGIONS, regionOf, worldView, type RegionState, type WorldCtx } from "./world";
 
 export const GOAL = 2000;
+/**
+ * The village is a calm hub: nobody stands on the square waiting for a game, and the mysterious players
+ * (the rivals) and Skyggen are switched off – the creatures of the adventure are the opponents now.
+ * The gym leaders are still in Spillhuset (the ladder), the exam is still in the school.
+ * Set to true to bring the challengers, Rivalboken and the rivals' post back.
+ */
+export const VILLAGE_CHALLENGERS = false;
 
 /** Everything the world reads, gathered once so the rules stay pure. */
 export type GameInput = {
@@ -170,9 +177,10 @@ function placeCards(i: GameInput, c: WorldCtx): Record<PlaceKey, Card[]> {
   const left = Math.max(0, c.puzzlesTotal - c.puzzlesDone);
   const t = i.tour.current;
   const tier = tierInfo(tierFor(p.rating));
-  const requests = pendingRequests(i.rivals).length;
-  const news = unread(i.rivals);
+  const requests = VILLAGE_CHALLENGERS ? pendingRequests(i.rivals).length : 0;
+  const news = VILLAGE_CHALLENGERS ? unread(i.rivals) : 0;
   const met = Object.values(i.rivals.recs).filter((r) => gamesOf(r) > 0).length;
+  const elo = eloOf(adventureOf(p));
   return {
     school: [
       go("school", "✎", "Min skoledag", c.schoolDone ? "Skoledagen er fullført" : `${cls.name} · ${c.periods}/4 timer i dag`, c.schoolDone ? { tone: "done" } : { tone: "gold" }),
@@ -182,7 +190,7 @@ function placeCards(i: GameInput, c: WorldCtx): Record<PlaceKey, Card[]> {
     ],
     gamehouse: [
       go("ladder", "♛", "Stigen · gymlederne", next ? `Neste: ${next.name}` : "Alle gymledere er slått", { tone: "gold" }),
-      go("rivals", "⚔", "Rivalboken", met ? `${met} du har møtt · utfordre til omkamp` : "Spillerne du møter på veien", requests ? { badge: String(requests) } : {}),
+      ...(VILLAGE_CHALLENGERS ? [go("rivals", "⚔", "Rivalboken", met ? `${met} du har møtt · utfordre til omkamp` : "Spillerne du møter på veien", requests ? { badge: String(requests) } : {})] : []),
       go("free", "♟", "Fritt parti", "Velg styrke, farge og tid"),
       go("friends", "☺", "Venner", "Spill mot ekte venner med vennekode"),
     ],
@@ -194,7 +202,7 @@ function placeCards(i: GameInput, c: WorldCtx): Record<PlaceKey, Card[]> {
     ],
     home: [
       go("avatar", "☻", "Avatarverkstedet", `${p.coins ?? 0} mynter å handle for`),
-      go("stats", "↗", "Fremgang", `${p.rating} i rating · ${Math.max(0, GOAL - p.rating)} igjen til ${GOAL}`),
+      go("stats", "↗", "Fremgang", `${elo} Elo · ${Math.max(0, GOAL - elo)} igjen til ${GOAL}`),
       go("collection", "❖", "Monsterboken", "Motivene du har funnet og dem du har slått"),
       go("games", "♟", "Mine partier", `${(p.importedGames ?? []).length} partier · Mike ser på dem`),
       { id: "settings", icon: "⚙", title: "Innstillinger", sub: "Lyd, tema, lagring og logg ut" },
@@ -206,7 +214,7 @@ function placeCards(i: GameInput, c: WorldCtx): Record<PlaceKey, Card[]> {
     ],
     post: [
       { id: "inbox", icon: "✉", title: "Posten din", sub: news ? `${news} nye beskjeder fra Goblin-verdenen` : "Ingen nye beskjeder", ...(news ? { tone: "alert" as const, badge: String(news) } : {}) },
-      go("rivals", "⚔", "Rivalboken", requests ? `${requests} vil bli lagt til` : "Stillingen mot hver du har møtt", requests ? { badge: String(requests) } : {}),
+      ...(VILLAGE_CHALLENGERS ? [go("rivals", "⚔", "Rivalboken", requests ? `${requests} vil bli lagt til` : "Stillingen mot hver du har møtt", requests ? { badge: String(requests) } : {})] : []),
       go("friends", "☺", "Venner", "Ekte venner – med vennekode"),
     ],
   };
@@ -215,7 +223,7 @@ function placeCards(i: GameInput, c: WorldCtx): Record<PlaceKey, Card[]> {
 export function snapshot(i: GameInput): WorldSnapshot {
   const { p, day } = i;
   const c = worldCtx(i);
-  const ch = challengers(i, c);
+  const ch = VILLAGE_CHALLENGERS ? challengers(i, c) : [];
   const quests = dailyQuests(p, day);
   const level = Math.min(REGIONS.length, Math.max(1, c.cls));
   const xp = levelFromXp(p.xp);
@@ -227,7 +235,7 @@ export function snapshot(i: GameInput): WorldSnapshot {
       name: avatarName(p), rating: adv.elo, goal: GOAL, level, levelName: regionOf(level).name, motto: regionOf(level).motto,
       xpLevel: xp.level, title: levelTitle(xp.level), streak: liveStreak(p.lastDay, day, p.streak), coins: p.coins ?? 0,
       questsDone: quests.filter(questDone).length, questsTotal: quests.length, chestReady: !chestOpened(p, day),
-      mail: unread(i.rivals), challengers: ch.length, friends: i.pals.length,
+      mail: VILLAGE_CHALLENGERS ? unread(i.rivals) : 0, challengers: ch.length, friends: i.pals.length,
     },
     today: todayCards(i, c),
     places: placeCards(i, c),

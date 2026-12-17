@@ -7,7 +7,7 @@ import { DEFAULT_PROGRESS, type Progress } from "./progress";
 import { emptyRivals, spawnWild } from "./rivals";
 import { emptyTourState } from "./tour";
 import { destinations } from "./village";
-import { GOAL, ROUTES, actionOf, allCards, challengers, levels, snapshot, todayCards, worldCtx, type GameInput } from "./world-game";
+import { GOAL, ROUTES, VILLAGE_CHALLENGERS, actionOf, allCards, challengers, levels, snapshot, todayCards, worldCtx, type GameInput } from "./world-game";
 
 const DAY = "2026-12-15"; // a Tuesday
 const T = 1_800_000_000_000;
@@ -37,7 +37,9 @@ describe("everything is reachable from the world", () => {
       expect(a.type, card.id).not.toBe("none");
       if (a.type === "go") seen.add(a.to);
     }
-    expect([...new Set(Object.values(ROUTES))].filter((r) => !seen.has(r))).toEqual([]);
+    // Rivalboken is closed while the rivals are switched off in the village (VILLAGE_CHALLENGERS).
+    const closed = VILLAGE_CHALLENGERS ? [] : [ROUTES.rivals];
+    expect([...new Set(Object.values(ROUTES))].filter((r) => !seen.has(r))).toEqual(closed);
   });
 
   it("ignores ids the world did not hand out", () => {
@@ -111,7 +113,7 @@ describe("challengers in the level", () => {
     expect(first).toMatchObject({ kind: "rival", name: "En mystisk spiller", secret: true });
     expect(first.sub).not.toMatch(/\d{4}/);
     expect(actionOf(first.id, i)).toEqual({ type: "sheet", sheet: "encounter", arg: rivals.encounters[0]!.id });
-    expect(snapshot(i).hud.challengers).toBe(3);
+    expect(snapshot(i).hud.challengers).toBe(VILLAGE_CHALLENGERS ? 3 : 0);
   });
 
   it("sends a creature of the Goblin world for each of them: ninja for the stranger, a giant for the leader, a ghost for Skyggen", () => {
@@ -127,6 +129,18 @@ describe("challengers in the level", () => {
     expect(actionOf("adv:w1:gorm", i)).toEqual({ type: "none" });
     expect(actionOf("adv:w1:boss", i)).toEqual({ type: "none" });
     expect(actionOf("adv:w7:nope", i)).toEqual({ type: "none" });
+  });
+
+  it("keeps the village calm: nobody waits on the square, no post from rivals, no Rivalboken card", () => {
+    const rivals = spawnWild(emptyRivals(), 1520, DAY, T);
+    const s = snapshot(input({ rivals }));
+    expect(VILLAGE_CHALLENGERS).toBe(false);
+    expect(s.challengers).toEqual([]);
+    expect(s.hud).toMatchObject({ challengers: 0, mail: 0 });
+    expect(allCards(s).some((c) => c.id === "go:rivals")).toBe(false);
+    // The ladder with the gym leaders and the tournament are still there, as places in the houses.
+    expect(s.places.gamehouse.map((c) => c.id)).toEqual(["go:ladder", "go:free", "go:friends"]);
+    expect(s.places.hall.map((c) => c.id)).toEqual(["go:tour"]);
   });
 
   it("forgets yesterday's challengers", () => {

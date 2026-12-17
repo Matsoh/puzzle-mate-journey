@@ -3210,6 +3210,15 @@ function refresh(){
  $('target').hidden=false;$('face').lastChild.textContent='Vis vei';
  $('act').hidden=true;
  $('act').innerHTML='<svg viewBox="0 0 24 24"><path d="m12 2 8 10-8 10-8-10Z"/><circle cx="12" cy="12" r="2.4"/></svg>'+safeText(goal().label)+'<kbd>E</kbd>';
+ if(advOn()&&!$('folk').hidden){
+  $('folk').hidden=$('bookBtn').hidden=true;
+  for(const e of help.querySelectorAll('p')){
+   if(e.textContent.includes('sju regionene'))e.innerHTML='Trykk på <strong>Veien til 2000 Elo</strong> for å se de seks verdenene. Eventyret starter gjennom porten «Fortsett eventyret». Du kan snakke med Mike ved å trykke på snakkeboblen.';
+   else if(e.textContent.includes('neste prøve'))e.innerHTML='<strong>Vis vei</strong> fører deg til neste skapning i eventyret. Trykk på figuren, eller på den gylne knappen (E), for å møte den.';
+   else if(e.textContent.includes('Stjerneboka'))e.innerHTML='Hver <strong>100.</strong> mynt du vinner i sjakk gir +5 Elo. Minisjefen i enden av hver verden åpner den neste.';
+   else if(e.textContent.includes('Vesenboka'))e.textContent='Alle skapningene er figurer i Goblin-verdenen.'
+  }
+ }
  const A=!inTown()&&!state.zone&&host?W()?.adventure:null;
  if(A){
   // The adventure's own numbers come from the app: stars, the Elo number and what to do next.
@@ -3678,18 +3687,19 @@ function bindFooter(){
 }
 const symbols=['✎','♜','♞','◈','⌂','▶','✧','▦','♨'];
 const hints=['Lær og tjen mynter','Turnering og bygdecup','Stigen og fritt parti','Utstyr og klosser','Minner og premier','YouTube og Shorts','Eventyret med hvalen','Bygg med klosser','Møt vokterne'];
+const hintsApp=['Lær og tjen mynter','Ti spillere · fem runder','Stigen, fritt parti og venner','Utstyr og klosser','Avatar og fremgang','YouTube og Shorts','Eventyret · seks verdener','Bygg med klosser',''];
 function townMap(){
  townView('Bondelandsbyen','Velg et sted eller trykk på skiltene ute på torget.',
-  card('toRoad','♛','Veien til 2000 Elo','Sju regioner · Se rating og fremgang','routeCard')+
+  card('toRoad','♛','Veien til 2000 Elo',advOn()?'Seks verdener · Se Elo og fremgang':'Sju regioner · Se rating og fremgang','routeCard')+
   card('swapHero','⇄','Bytt figur','Du spiller som '+heroName()+' · Velg Mike eller Fluffy')+
   '<div class="places">'+card('toMike','✧','Snakk med Mike','Skriv eller ring')+card('villagers','☀','Folk på torget','Møt byboerne')+'</div>'+
-  '<div class="places">'+doors.map((d,i)=>card('dest'+i,symbols[i],d.name,hints[i])).join('')+card('square','♟','Torget','Tilbake til start')+'</div>'+
-  (host?'<div class="cluster">'+[['puzzles','Oppgaver'],['friends','Venner'],['rivals','Rivalboken'],['avatar','Avatar']].map(([k,l])=>pill('route'+k,l)).join('')+pill('routeSettings','Innstillinger','quiet')+'</div>':'')+
+  '<div class="places">'+doors.map((d,i)=>advOn()&&i===8?'':card('dest'+i,symbols[i],d.name,(advOn()?hintsApp:hints)[i])).join('')+card('square','♟','Torget','Tilbake til start')+'</div>'+
+  (host?'<div class="cluster">'+[['puzzles','Oppgaver'],['friends','Venner'],['avatar','Avatar']].map(([k,l])=>pill('route'+k,l)).join('')+pill('routeSettings','Innstillinger','quiet')+'</div>':'')+
   '<button id="dismiss" class="action">Tilbake til '+heroName()+'</button>');
  $('swapHero').onclick=heroes;$('toRoad').onclick=roadBook;$('toMike').onclick=visitMike;$('villagers').onclick=townDirectory;
- doors.forEach((d,i)=>$('dest'+i).onclick=()=>{if(!inTown()&&i!==6)travel(2);enterPlace(i)});
+ doors.forEach((d,i)=>{const e=$('dest'+i);if(e)e.onclick=()=>{if(!inTown()&&i!==6)travel(2);enterPlace(i)}});
  $('square').onclick=()=>{leaveTown();travel(2)};
- if(host){for(const k of ['puzzles','friends','rivals','avatar'])$('route'+k).onclick=()=>host.go(k);$('routeSettings').onclick=()=>hostAct('settings')}
+ if(host){for(const k of ['puzzles','friends','avatar'])$('route'+k).onclick=()=>host.go(k);$('routeSettings').onclick=()=>hostAct('settings')}
  $('dismiss').onclick=leaveTown
 }
 function shop(msg=''){
@@ -3726,16 +3736,21 @@ function school(){
  bank.forEach((_,i)=>$('lesson'+i).onclick=()=>{leaveTown();openTrial(i,true,true)})
 }
 function lobby(){
- townView('Spillhuset','Spill uten klokke. Du kan ta pause når som helst og fortsette ved samme bord.',
+ townView('Spillhuset',advOn()?'Stigen mot gymlederne, fritt parti og partier mot venner.':'Spill uten klokke. Du kan ta pause når som helst og fortsette ved samme bord.',
  hostOr('gamehouse',appCard('ranked','♛','Veien til 2000 · Spill på stigen','Ratingpartier med Maia 3 og Stockfish')+
  appCard('free','♟','Fritt parti','Velg styrke, farge og tid i Goblin Chess'))+hostChallengers()+onlineNote()+
- '<h3 class="eyebrow sectionTitle">Treningspartier uten rating</h3>'+
- visitors.map((v,i)=>card('match'+i,faceHTML(i),v.name,records[i].paused?'Fortsett lagret parti'+(records[i].paused.cup?' · Turnering':''):v.style)).join('')+navFooter());
+ (advOn()?'':'<h3 class="eyebrow sectionTitle">Treningspartier uten rating</h3>'+
+ visitors.map((v,i)=>card('match'+i,faceHTML(i),v.name,records[i].paused?'Fortsett lagret parti'+(records[i].paused.cup?' · Turnering':''):v.style)).join(''))+navFooter());
  bindApp('ranked','free');
  bindFooter();hostPanel=lobby;
- visitors.forEach((v,i)=>$('match'+i).onclick=()=>{leaveTown();welcome(i)})
+ if(!advOn())visitors.forEach((v,i)=>$('match'+i).onclick=()=>{leaveTown();welcome(i)})
 }
 function cupRoom(){
+ // In the app the hall is the tournament and nothing else. The village cup against the three guests belongs to the standalone file.
+ if(advOn()){
+  townView('Turneringshallen','Ti spillere, fem runder og premie til pallen.',(hostCards('hall')||'')+navFooter());
+  bindFooter();hostPanel=cupRoom;return
+ }
  let r=town.round,n=r.length,sum=r.reduce((x,y)=>x+y,0),goalName=visitors[n]?.name;
  const busy=n<3&&records[n].paused&&!records[n].paused.cup;
  townView('Turneringshallen',n===3?'Fullført! Du fikk '+sum+' av 3 poeng. '+(sum>=2?'Du vant bygdecupen!':'Pokalen for deltakelse står ved huset ditt.'):'Bygdecupen · Ett parti mot hver vokter. Du vinner cupen med 2 poeng. Remis gir et halvt poeng.',
@@ -3786,6 +3801,14 @@ function cinema(){
  bindFooter();visitors.forEach((v,i)=>$('screen'+i).onclick=()=>{if(!records[i].last){lobby();return}leaveTown();reviewGuest(i)})
 }
 function cottage(){
+ if(advOn()){
+  townView('Huset mitt','Avataren, utstyret, klossene og fremgangen din.',
+   card('swapHome','⇄','Bytt figur','Mike eller Fluffy')+
+   '<div class="places">'+card('toolshed','▦',town.tiles.filter(Boolean).length+' klosser','Gå til tomta')+card('locker','◈',town.owned.length+' kjøp','Skift utstyr')+'</div>'+
+   (hostCards('home')||'')+navFooter());
+  bindFooter();$('swapHome').onclick=heroes;$('toolshed').onclick=builder;$('locker').onclick=()=>shop();
+  hostPanel=cottage;return
+ }
  const played=records.reduce((a,b)=>a+b.w+b.l+b.d,0);
  townView('Huset mitt','Her samles reiseminnene dine, utstyret og pokalene fra bygdecupen.',
  card('swapHome','⇄','Bytt figur','Mike eller Fluffy')+
@@ -3801,13 +3824,14 @@ function cottage(){
 }
 function enterPlace(n){
  if(n===6){leaveTown();travel(progress.zone,true);return}
- if(n===8){leaveTown();folks();return}
+ if(n===8){if(advOn())return;leaveTown();folks();return}
  const visit=[school,cupRoom,lobby,shop,cottage,movieHouse,null,builder][n];
  if(visit)visit()
 }
 function nearby(){
  let best=-1,distanceBest=2.09;
  for(let i=0;i<doors.length;i++){
+  if(i===8&&advOn())continue;
   const d=doors[i],len=distance(d.x,d.z);if(len<distanceBest){best=i;distanceBest=len}
  }
  return best
@@ -3847,7 +3871,7 @@ function pins(cam){
  for(let i=0;i<doors.length;i++){
   const d=doors[i],el=hotspotList[i],point=vecAt(d,0,d.w?(i===1?3.61:3.155):i===6?2.6:1.5,d.w?.83:0);
   const offset=sub(point,cam.pos),depth=dot(offset,cam.look);
-  if(depth<2.1||nearby()===i){el.hidden=true;continue}
+  if(depth<2.1||nearby()===i||i===8&&advOn()){el.hidden=true;continue}
   const x=innerWidth*.5*(1+dot(offset,cam.right)*cam.lens[0]/depth),y=innerHeight*.5*(1-dot(offset,cam.top)*cam.lens[1]/depth);
   el.hidden=x<19||x>innerWidth-19||y<92||y>innerHeight-65||y<175&&x<255;
   if(el.hidden)continue;
@@ -4018,9 +4042,9 @@ function townDirectory(){
  const met=citizens.filter((c,i)=>town.met&(1<<i)).length;
  townView('Folk på torget','Du har hilst på '+met+' av '+citizens.length+' byboere. Alle er figurer i Goblin-verdenen.',
   citizens.map((c,i)=>card('visitor'+i,c.icon,c.name+' · '+c.job,workNow(c)+(town.met&(1<<i)?'  ✓':''))).join('')+
-  pill('oldGuests','Møt vokterne ved bålet','full')+navFooter());
+  (advOn()?'':pill('oldGuests','Møt vokterne ved bålet','full'))+navFooter());
  citizens.forEach((c,i)=>$('visitor'+i).onclick=()=>chatTo(i));
- $('oldGuests').onclick=()=>enterPlace(8);bindFooter()
+ if($('oldGuests'))$('oldGuests').onclick=()=>enterPlace(8);bindFooter()
 }
 function workNow(c){return c.route[(c.dest+(c.pause?c.route.length-1:0))%c.route.length][2]}
 function chatTo(i){
@@ -4031,14 +4055,14 @@ function chatTo(i){
   r?.requests?'Jeg har post fra Rivalboken! Du har '+r.requests+(r.requests===1?' venneforespørsel':' venneforespørsler')+' fra spillfigurer. Vil du se hvem som spør?':again?'Jeg skal innom Mike med skoleposten. Vil du slå følge?':'Jeg fant et brev med grønt vokssegl. Det står «Til deg som vil nå 2000». Skal vi ringe Mike?',
   again?'Har du sett en konge og en dronning bli fanget i samme gaffel? Jeg har funnet et klipp!':'Jeg gjemte en kinobillett i en sjakkbok. Den lå på siden om springergafler. Vil du se filmen?',
   built?'Jeg telte '+built+' klosser på tomta di! Kan du bygge et tårn med en åpning i midten?':owns('blocks')?'Har du prøvd å bygge en borg med to tårn? Begynn med hjørnene.':'Jeg bygger en borg! Kan du bygge et tårn ved siden av? Du trenger en byggekasse. Den koster 15 spillmynter.',
-  r?.next?'Jeg så '+r.next+' ved spillebordet. Vil du spille på stigen eller prøve bygdecupen først?':town.cups?'Jeg så pokalen din ved huset! Klar for et ratingparti?':'Alle snakker om veien til Mesterborgen. Vil du prøve deg på stigen eller varme opp i bygdecupen?',
+  advOn()?(r?.next?'Jeg så '+r.next+' ved spillebordet. Vil du spille på stigen eller melde deg på turneringen?':'Alle snakker om veien til Mesterborgen. Vil du prøve deg på stigen eller spille turnering?'):r?.next?'Jeg så '+r.next+' ved spillebordet. Vil du spille på stigen eller prøve bygdecupen først?':town.cups?'Jeg så pokalen din ved huset! Klar for et ratingparti?':'Alle snakker om veien til Mesterborgen. Vil du prøve deg på stigen eller varme opp i bygdecupen?',
   town.learned?'Jeg trenger hjelp med en ny stilling. Hvordan kan vi gi sjakk og angripe et tårn samtidig?':'Jeg klarer aldri å huske hvor springeren lander. Klarer du å true to brikker i ett hopp?'
  ];
  const picks=[
-  host?.act?[['Åpne posten',()=>hostAct('inbox')],['Rivalboken',()=>goApp('rivals')]]:[r?.requests?['Åpne Rivalboken',()=>goApp('rivals')]:['Åpne samtalen med Mike',()=>goApp('mike')],['Se reisen',roadBook]],
+  [r?.requests?['Åpne Rivalboken',()=>goApp('rivals')]:['Åpne samtalen med Mike',()=>goApp('mike')],['Se reisen',roadBook]],
   [['Se springergafler',()=>{if(host)goApp('film','s-fork');else window.open(filmURL('s-fork'),'_blank','noopener,noreferrer')}],['Se kinoprogrammet',()=>movieHouse()]],
   [[owns('blocks')?'Gå til tomta':'Se byggekassen',()=>owns('blocks')?builder():shop()],['Tjen mynter',school]],
-  [['Spill på stigen',()=>goApp('ranked')],['Bygdecupen',cupRoom]],
+  [['Spill på stigen',()=>goApp('ranked')],[advOn()?'Turneringen':'Bygdecupen',cupRoom]],
   [['Prøv oppgaven',()=>{leaveTown();openTrial(town.learned?2:0,true,true)}],['Gå til skolen',school]]
  ][i];
  townView(c.name,c.job+' · Figur i Goblin-verdenen',
@@ -4292,8 +4316,8 @@ window.addEventListener('keydown',e=>{
  if(modal()||e.ctrlKey||e.metaKey||e.altKey)return;
  if(e.code==='KeyH'&&!e.repeat){heroes();return}
  if(e.code==='KeyE'&&!e.repeat){interact();return}
- if(e.code==='KeyV'&&!e.repeat){folks();return}
- if(e.code==='KeyB'&&!e.repeat){showBook();return}
+ if(e.code==='KeyV'&&!e.repeat){if(!advOn())folks();return}
+ if(e.code==='KeyB'&&!e.repeat){if(!advOn())showBook();return}
  if(e.code==='Space'&&!e.repeat){if(e.target?.tagName!=='BUTTON'){e.preventDefault();jump()}return}
  if(e.code==='Escape'&&state.finale){state.finale=0;showEnding();return}
  if(e.code==='Escape'){cancelWalk();return}

@@ -8,6 +8,7 @@ import { getProgress, updateProgress, useProgress } from "@/lib/progress";
 import { pendingRequests } from "@/lib/rivals";
 import { getRivals, useRivals } from "@/lib/rivals-store";
 import { destinations, isVillageHero, trainingElo, villageHeroOf, villagePort, withVillageHero } from "@/lib/village";
+import { VILLAGE_CHALLENGERS } from "@/lib/world-game";
 import { liveSnapshot } from "@/lib/world-host";
 import { currentPals, reportOwn } from "@/lib/world-pals-store";
 
@@ -19,7 +20,7 @@ function profile() {
   const p = getProgress();
   const next = OPPONENTS.find((o, i) => isUnlocked(i, p.beaten) && !p.beaten.includes(o.id));
   // The number the world shows is the adventure's Elo; the hidden playing strength only picks opponents.
-  return { hero: villageHeroOf(p), rating: eloOf(adventureOf(p)), cls: p.schoolClass, beaten: p.beaten.length, next: next?.name ?? "", requests: pendingRequests(getRivals()).length };
+  return { hero: villageHeroOf(p), rating: eloOf(adventureOf(p)), cls: p.schoolClass, beaten: p.beaten.length, next: next?.name ?? "", requests: VILLAGE_CHALLENGERS ? pendingRequests(getRivals()).length : 0 };
 }
 
 /**

@@ -22,7 +22,7 @@ import { PERSONAS, SHADOW_LINES, gamesOf, h2h, rivalDef, rivalOpponent, rivalboo
 import { answerRequest, declineEncounter, markNotesRead, rivalsTick, useRivals } from "@/lib/rivals-store";
 import { play } from "@/lib/sound";
 import { regionOf } from "@/lib/world";
-import type { Action } from "@/lib/world-game";
+import { VILLAGE_CHALLENGERS, type Action } from "@/lib/world-game";
 import { liveAction, openChestToday } from "@/lib/world-host";
 
 export type WorldController = {
@@ -53,6 +53,8 @@ export function useWorldSheets(): WorldController {
 
   // The world's heartbeat: a moment after the game opens, then now and again.
   useEffect(() => {
+    // Only while challengers are part of the village (world-game.ts): otherwise nobody "spots" him.
+    if (!VILLAGE_CHALLENGERS) return;
     const first = window.setTimeout(() => rivalsTick(rating.current), 3500);
     const beat = window.setInterval(() => rivalsTick(rating.current), 45_000);
     return () => { window.clearTimeout(first); window.clearInterval(beat); };
