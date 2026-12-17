@@ -517,6 +517,7 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      world_listen_allowed: { Args: { p_topic: string }; Returns: boolean }
     }
     Enums: {
       [_ in never]: never
