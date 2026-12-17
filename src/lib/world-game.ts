@@ -29,6 +29,8 @@ export type GameInput = {
   tournamentDate: string | null;
   /** Openings chosen in «Repertoaret mitt». */
   repertoire: string[];
+  /** Friends (user ids) who are in the world right now. */
+  pals: string[];
 };
 
 export type Tone = "gold" | "alert" | "done" | "locked";
@@ -56,6 +58,8 @@ export type Hud = {
   /** Unread news from the world (requests, challenges). */
   mail: number;
   challengers: number;
+  /** Friends in the world right now. */
+  friends: number;
 };
 export type WorldSnapshot = { v: 2; day: string; hud: Hud; today: Card[]; places: Record<PlaceKey, Card[]>; challengers: Challenger[]; levels: LevelView[] };
 
@@ -67,7 +71,7 @@ export const ROUTES = {
 } as const;
 export type RouteKey = keyof typeof ROUTES;
 export type GamePath = (typeof ROUTES)[RouteKey];
-export type SheetKind = "encounter" | "shadow" | "inbox" | "settings" | "chest";
+export type SheetKind = "encounter" | "shadow" | "inbox" | "settings" | "chest" | "friend";
 export type Action =
   | { type: "go"; to: GamePath; boss?: string }
   | { type: "sheet"; sheet: SheetKind; arg?: string }
@@ -212,7 +216,7 @@ export function snapshot(i: GameInput): WorldSnapshot {
       name: avatarName(p), rating: p.rating, goal: GOAL, level, levelName: regionOf(level).name, motto: regionOf(level).motto,
       xpLevel: xp.level, title: levelTitle(xp.level), streak: liveStreak(p.lastDay, day, p.streak), coins: p.coins ?? 0,
       questsDone: quests.filter(questDone).length, questsTotal: quests.length, chestReady: !chestOpened(p, day),
-      mail: unread(i.rivals), challengers: ch.length,
+      mail: unread(i.rivals), challengers: ch.length, friends: i.pals.length,
     },
     today: todayCards(i, c),
     places: placeCards(i, c),
@@ -231,6 +235,8 @@ export function actionOf(id: string, i: GameInput): Action {
   if (kind === "gym") return OPPONENTS.some((o) => o.id === arg) ? { type: "go", to: ROUTES.ladder, boss: arg } : { type: "go", to: ROUTES.ladder };
   if (kind === "enc") return i.rivals.encounters.some((e) => e.id === arg) ? { type: "sheet", sheet: "encounter", arg } : { type: "none" };
   if (kind === "shadow") { const n = Number(arg); return Number.isInteger(n) && n >= 1 && n <= Math.min(REGIONS.length, i.p.schoolClass ?? 1) ? { type: "sheet", sheet: "shadow", arg: String(n) } : { type: "none" }; }
+  // A friend can be tapped only while they are actually standing in the world.
+  if (kind === "friend") return i.pals.includes(arg) ? { type: "sheet", sheet: "friend", arg } : { type: "none" };
   if (kind === "quest") { const q = dailyQuests(i.p, i.day).find((x) => x.id === arg); return q ? { type: "go", to: q.to } : { type: "none" }; }
   if (id === "gate") return { type: "go", to: ROUTES.school };
   if (id === "chest") return chestOpened(i.p, i.day) ? { type: "none" } : { type: "sheet", sheet: "chest" };

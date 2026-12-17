@@ -5,6 +5,7 @@ import { Celebrations } from "./Celebrations";
 import { MergeNotice, SyncStatus } from "./SyncStatus";
 import { WorldFallback } from "./world/WorldFallback";
 import { WorldMount } from "./world/WorldMount";
+import { WorldPresence } from "./world/WorldPresence";
 import { useWorldSheets } from "./world/WorldSheets";
 import { useProgress } from "@/lib/progress";
 import { unlockAudio } from "@/lib/sound";
@@ -36,6 +37,7 @@ export function GameShell({ children }: { children: ReactNode }) {
   return (
     <div onPointerDown={unlockAudio}>
       {!failed && <WorldMount active={inWorld} act={world.act} onFail={() => setFailed(true)} />}
+      <WorldPresence active={inWorld && !failed} />
       {inWorld ? (
         <>{failed && <div className="game-interior"><WorldFallback act={world.act} /></div>}{children}</>
       ) : (

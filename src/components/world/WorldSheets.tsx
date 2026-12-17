@@ -1,12 +1,18 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { BookOpen, Swords, UserPlus, X } from "lucide-react";
+import { BookOpen, Hand, Swords, UserPlus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BotAvatar } from "@/components/BotAvatar";
 import { MuteToggle } from "@/components/AppHeader";
 import { LogoutButton, SyncStatus } from "@/components/SyncStatus";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { AvatarImage } from "@/components/PlayerAvatar";
+import type { PartKey } from "@/lib/avatar";
+import { TIME_CONTROLS, createChallenge, onlineAvailable, type TimeControlId } from "@/lib/online";
+import { refreshOnline, useOnline } from "@/lib/online-store";
 import { ratingLabel } from "@/lib/opponents";
+import { palName } from "@/lib/world-pals";
+import { usePals, wave } from "@/lib/world-pals-store";
 import { today, updateProgress, useProgress, withCredit } from "@/lib/progress";
 import { celebrateDiff } from "@/lib/celebrate";
 import { QUEST_BONUS_XP, allQuestsDone, dailyQuests, questCreditId } from "@/lib/quests";
@@ -37,6 +43,7 @@ export function useWorldSheets(): WorldController {
   const [shadow, setShadow] = useState<number | null>(null);
   const [inbox, setInbox] = useState(false);
   const [settings, setSettings] = useState(false);
+  const [friend, setFriend] = useState<string | null>(null);
   const [toast, setToast] = useState<Note | null>(null);
   const rating = useRef(p.rating);
   rating.current = p.rating;
@@ -88,6 +95,7 @@ export function useWorldSheets(): WorldController {
       else if (a.sheet === "shadow" && a.arg) setShadow(Number(a.arg));
       else if (a.sheet === "inbox") { setInbox(true); markNotesRead(); }
       else if (a.sheet === "settings") setSettings(true);
+      else if (a.sheet === "friend" && a.arg) setFriend(a.arg);
       else if (a.sheet === "chest") openChestToday();
     }
   };
@@ -105,9 +113,60 @@ export function useWorldSheets(): WorldController {
       {shadow !== null && <ShadowSheet region={shadow} beaten={rivals.shadow.includes(shadow)} onClose={() => setShadow(null)} onPlay={() => { const n = shadow; setShadow(null); void navigate({ to: "/parti", search: { opp: shadowOpponentId(n), elo: undefined, tc: "15+10", color: "r", tour: undefined, round: undefined, enc: undefined } }); }} />}
       {inbox && <InboxSheet onClose={() => setInbox(false)} onOpen={(id) => { setInbox(false); setEnc(id); }} />}
       {settings && <SettingsSheet onClose={() => setSettings(false)} />}
+      {friend && <FriendSheet id={friend} onClose={() => setFriend(null)} />}
     </>
   );
   return { act, ui };
+}
+
+/** The player's own choice: be seen by friends in the world, or walk around unseen. */
+function VisibleToFriends() {
+  const hidden = useProgress().worldHidden === true;
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span>Venner ser meg i verden<span className="block text-xs text-muted-foreground">Bare venner du har lagt til med vennekode.</span></span>
+      <Button size="sm" variant={hidden ? "outline" : "default"} aria-pressed={!hidden} onClick={() => updateProgress((s) => ({ ...s, worldHidden: !hidden }))} data-testid="world-visible">{hidden ? "Av" : "På"}</Button>
+    </div>
+  );
+}
+
+/** A friend standing in the world: wave, or ask for a game. No free text. */
+function FriendSheet({ id, onClose }: { id: string; onClose: () => void }) {
+  const s = useOnline();
+  const here = usePals().some((p) => p.id === id);
+  const profile = s.profiles[id];
+  const name = palName(profile?.name);
+  const [sent, setSent] = useState<TimeControlId | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [waved, setWaved] = useState(false);
+  const ask = async (tc: TimeControlId) => {
+    setError(null);
+    try { await createChallenge(id, tc, "random"); setSent(tc); void refreshOnline(); play("correct"); }
+    catch (e) { setError(e instanceof Error ? e.message : "Fikk ikke sendt utfordringen."); }
+  };
+  return (
+    <Sheet label="Venn" onClose={onClose}>
+      <div className="mx-auto w-24">{profile?.avatar ? <AvatarImage parts={profile.avatar as unknown as Record<PartKey, string>} /> : <Hand className="mx-auto size-16 text-primary" />}</div>
+      <p className="celebrate__eyebrow">{here ? "Venn i verden" : "Har gått inn i et hus"}</p>
+      <h2 className="celebrate__title">{name}</h2>
+      {profile && <p className="celebrate__sub">{profile.rating} i rating · nivå {profile.level}</p>}
+      <Button className="mt-4 w-full" variant="outline" size="lg" onClick={() => { wave(); setWaved(true); play("correct"); }} data-testid="wave"><Hand /> {waved ? "Du vinket!" : "Vink"}</Button>
+      {onlineAvailable() && (sent ? (
+        <p className="mt-4 text-sm" data-testid="challenge-sent">Utfordring sendt. Partiet åpner når {name} sier ja.</p>
+      ) : (
+        <>
+          <p className="mt-5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Utfordre til parti</p>
+          <div className="mt-2 grid grid-cols-3 gap-2">
+            {TIME_CONTROLS.filter((t) => t.id === "5+0" || t.id === "10+0" || t.id === "15+10").map((t) => (
+              <Button key={t.id} size="lg" onClick={() => void ask(t.id)} data-testid={`ask-${t.id}`}><Swords /> {t.label}</Button>
+            ))}
+          </div>
+        </>
+      ))}
+      {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
+      <p className="mt-4 text-xs text-muted-foreground">Ekte venn – lagt til med vennekode. Partier mellom venner går som før.</p>
+    </Sheet>
+  );
 }
 
 /** What used to sit in the side menu: sound, theme, saving and signing out. */
@@ -120,6 +179,7 @@ function SettingsSheet({ onClose }: { onClose: () => void }) {
         <div className="flex items-center justify-between gap-3"><span>Spillyd</span><MuteToggle /></div>
         <div className="flex items-center justify-between gap-3"><span>Tema</span><ThemeToggle /></div>
         <div className="flex items-center justify-between gap-3"><span>Lagring</span><SyncStatus /></div>
+        <VisibleToFriends />
         <div className="flex items-center justify-between gap-3"><span>Konto</span><LogoutButton /></div>
       </div>
       <Button className="mt-6 w-full" variant="outline" onClick={onClose}>Lukk</Button>

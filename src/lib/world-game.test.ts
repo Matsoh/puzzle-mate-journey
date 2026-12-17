@@ -11,7 +11,7 @@ import { GOAL, ROUTES, actionOf, allCards, challengers, levels, snapshot, todayC
 const DAY = "2026-12-15"; // a Tuesday
 const T = 1_800_000_000_000;
 const input = (over: Partial<GameInput> = {}, p: Partial<Progress> = {}): GameInput => ({
-  day: DAY, p: { ...DEFAULT_PROGRESS, rating: 1520, ...p }, rivals: emptyRivals(), tour: emptyTourState(), tournamentDate: null, repertoire: [], ...over,
+  day: DAY, p: { ...DEFAULT_PROGRESS, rating: 1520, ...p }, rivals: emptyRivals(), tour: emptyTourState(), tournamentDate: null, repertoire: [], pals: [], ...over,
 });
 
 describe("everything is reachable from the world", () => {
@@ -41,9 +41,24 @@ describe("everything is reachable from the world", () => {
 
   it("ignores ids the world did not hand out", () => {
     const i = input();
-    for (const id of ["go:admin", "go:", "enc:nope", "shadow:9", "shadow:x", "quest:other", "javascript:alert(1)", ""]) {
+    for (const id of ["go:admin", "go:", "enc:nope", "shadow:9", "shadow:x", "quest:other", "friend:someone", "friend:", "javascript:alert(1)", ""]) {
       expect(actionOf(id, i), id).toEqual({ type: "none" });
     }
+  });
+});
+
+describe("friends in the world", () => {
+  const F = "22222222-2222-2222-2222-222222222222";
+
+  it("counts the friends who are here and lets him tap one of them", () => {
+    const i = input({ pals: [F] });
+    expect(snapshot(i).hud.friends).toBe(1);
+    expect(actionOf(`friend:${F}`, i)).toEqual({ type: "sheet", sheet: "friend", arg: F });
+  });
+
+  it("cannot open a sheet for someone who is not standing in the world", () => {
+    expect(actionOf(`friend:${F}`, input())).toEqual({ type: "none" });
+    expect(snapshot(input()).hud.friends).toBe(0);
   });
 });
 
@@ -142,6 +157,17 @@ describe("the 3D file keeps to the contract", () => {
       expect(existsSync(`src/routes${path}.tsx`), path).toBe(true);
       expect((destinations as Record<string, string>)[key], key).toBe(path);
     }
+  });
+
+  it("leaves all networking to the app: friends come through the host, never a connection of its own", () => {
+    expect(html).not.toMatch(/\bWebSocket\b|\bfetch\(|XMLHttpRequest|BroadcastChannel|EventSource|sendBeacon|RTCPeerConnection/);
+    expect(html).toContain("host.pals()");
+    expect(html).toContain("host.me?.(");
+  });
+
+  it("writes a friend's name as text, never as markup", () => {
+    expect(html).toMatch(/el\.textContent=label/);
+    expect(html).not.toMatch(/innerHTML[^;]*p\.name/);
   });
 
   it("never pays more from the square than the save guard accepts", () => {

@@ -444,11 +444,20 @@ dialog .action{width:100%;margin-top:18px}
 .challenger span{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 9px;border-radius:12px;background:#0c282ff0;border:1px solid #ffda8d88;color:#ffe9b8;font-size:12px;font-weight:650}
 .challenger:hover i,.challenger:focus-visible i{box-shadow:0 0 0 3px #fff,0 8px 16px #0007}
 @keyframes challengerHop{0%,100%{translate:0 0}50%{translate:0 -7px}}
+
+/* MULTIPLAYER · navneskilt over venner som er i verden samtidig. */
+#palPins{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:0;isolation:isolate}
+.palTag{position:absolute;transform:translate(-50%,-100%);pointer-events:auto;padding:4px 11px 4px 9px;border-radius:13px;background:#0c282ff0;border:1px solid #7fe3c6aa;box-shadow:0 2px 8px #0006;color:#c9ffe9;font-size:13px;font-weight:700;white-space:nowrap;touch-action:manipulation}
+.palTag:active{transform:translate(-50%,-100%)}
+.palTag:before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:#58e08f;box-shadow:0 0 6px #58e08f}
+/* The figure under the name is part of the button, so a tap on the friend works too. */
+.palTag:after{content:"";position:absolute;left:50%;top:100%;width:76px;height:98px;transform:translateX(-50%)}
+.palTag:hover,.palTag:focus-visible{border-color:#fff;color:#fff}
 </style>
 <body>
 <canvas id="scene" tabindex="0" aria-label="Goblin Chess i 3D. Bruk piltastene for å gå."></canvas>
 <div class="veil"></div>
-<div id="townPins"></div><div class="brand">
+<div id="townPins"></div><div id="palPins"></div><div class="brand">
 <button id="heroSwitch" type="button" title="Bytt figur (H)" aria-haspopup="dialog" aria-controls="heroPanel">
  <span class="medallion"><img alt="" id="heroPortrait" draggable="false"></span>
  <span><span class="eyebrow" id="heroCaption">Bytt figur</span><span id="place">Gaffelskogen</span></span>
@@ -2307,6 +2316,94 @@ function poseCitizens(t,cam,edit){
 
 
 const parts=Object.fromEntries(batches.map(b=>[b.id,b]));
+// MULTIPLAYER · Friends who are in the world at the same time ("pals") are drawn as extra copies of the
+// hero meshes: the same vertex buffers with their own transforms (reuse, like the building blocks).
+// Who they are and where they stand comes from host.pals(); this file only draws and smooths.
+// The posing in posePals mirrors the hero's (arrange, outfit, poseFluffy) – change them together.
+const palMeshNames=[...mikeMeshes,'boot1','boot-1','crownKit','cape',...catMeshes.map(b=>b.id)];
+const pals=Array.from({length:4},(_,r)=>{
+ const set={};
+ for(const name of palMeshNames){
+  const src=parts[name],b={id:'pal'+r+':'+name,zone:-1,pal:true,verts:src.verts,at:[0,-999,0],yaw:0,tilt:0,scale:1,reuse:true,hidden:true,src};
+  batches.push(b);set[name]=b
+ }
+ return {set,id:'',name:'',live:false,zone:2,x:0,z:0,face:0,stride:0,moving:0,phase:r*1.7,tx:0,tz:0,tface:0,walking:false,wave:false,hero:'mike',boots:false,crown:false,cloak:false}
+});
+let palClock=0,palAsked=0;
+function palSync(now){
+ // About ten times a second: tell the app where I stand, and ask which friends to draw.
+ if(!host?.pals||now-palAsked<100)return;
+ palAsked=now;
+ try{host.me?.({zone:state.zone,x:state.x,z:state.z,face:state.face,moving:state.moving>.5,hero,boots:kit.boots,crown:kit.crown,cloak:kit.cloak,lantern:kit.lantern})}catch{}
+ let list=[];try{list=host.pals()||[]}catch{}
+ list=list.slice(0,pals.length);
+ for(const p of pals){p.live=false;if(p.id&&!list.some(q=>q.id===p.id))p.id=''}
+ for(const q of list){
+  const p=pals.find(p=>p.id===q.id)||pals.find(p=>!p.id);
+  if(!p)continue;
+  const fresh=p.id!==q.id||p.zone!==q.zone;
+  Object.assign(p,{id:q.id,name:String(q.name||'Venn'),zone:q.zone,live:q.zone===state.zone,tx:+q.x||0,tz:+q.z||0,tface:+q.face||0,walking:!!q.moving,wave:!!q.wave,hero:q.hero==='fluffy'?'fluffy':'mike',boots:!!q.boots,crown:!!q.crown,cloak:!!q.cloak});
+  if(fresh){p.x=p.tx;p.z=p.tz;p.face=p.tface;p.moving=0}
+ }
+}
+function posePals(t){
+ const now=performance.now(),dt=min(.1,max(0,(now-palClock)*.001));palClock=now;
+ for(const p of pals){
+  const S=p.set;
+  if(!p.live){for(const n of palMeshNames)S[n].hidden=true;continue}
+  // Glide toward the last reported place; a long jump (moved between places) snaps.
+  const dx=p.tx-p.x,dz=p.tz-p.z,gap=hypot(dx,dz);
+  if(gap>6){p.x=p.tx;p.z=p.tz}
+  else if(gap>.001){
+   const step=min(gap,max(gap*6,3.4)*dt);
+   p.x+=dx/gap*step;p.z+=dz/gap*step;p.stride+=step*3.55
+  }
+  p.moving=mix(p.moving,gap>.05?1:0,1-Math.exp(-12*dt));
+  p.face=approach(p.face,gap>.08?atan2(dx,dz):p.tface,1-Math.exp(-10*dt));
+  // Two figures never stand inside each other: a friend on my spot is drawn a step to the side.
+  let x=p.x,z=p.z;
+  {const ox=x-state.x,oz=z-state.z,d=hypot(ox,oz),a=d>.02?atan2(ox,oz):p.phase*2.1+1;if(d<1.3){x=state.x+sin(a)*1.3;z=state.z+cos(a)*1.3}}
+  const {face,stride,moving}=p,hop=p.wave?abs(sin(t*9))*.16:0;
+  const lift=terrainAt(x,z)+abs(sin(stride))*.095*moving+.013*sin(t*3.5+p.phase)+hop;
+  const tx=x+sin(stride)*moving*.051*cos(face),tz=z-sin(stride)*moving*.051*sin(face);
+  const fluffy=p.hero==='fluffy';
+  for(const n of palMeshNames){const b=S[n];b.vao=b.src.vao;b.hidden=false}
+  for(const b of catMeshes)S[b.id].hidden=!fluffy;
+  for(const n of ['mike','eye','pupil']){
+   const gaze=n==='pupil'?.018*sin(t*2+p.phase):0;
+   pose(S[n],tx+gaze*cos(face),lift,tz-gaze*sin(face),face,moving*.14+.018*sin(t*3+p.phase))
+  }
+  S.blink.hidden=true;
+  for(const s of [-1,1])pose(S[s===1?'footR':'footL'],x+s*.294*cos(face),lift+.294,z-s*.294*sin(face),face,s*(sin(stride)*moving*.93+hop*.87));
+  for(const [i,key] of [[-1,'footL'],[1,'footR']]){
+   const old=S[key],boot=S['boot'+i];boot.hidden=!p.boots;old.hidden=p.boots;pose(boot,...old.at,old.yaw,old.tilt)
+  }
+  S.crownKit.hidden=!p.crown;pose(S.crownKit,...S.mike.at,S.mike.yaw,S.mike.tilt);
+  S.cape.hidden=!p.cloak;pose(S.cape,...S.mike.at,S.mike.yaw,.06*sin(t*5)+moving*.24);
+  if(!fluffy)continue;
+  for(const n of mikeMeshes)S[n].hidden=true;
+  const walk=sin(stride)*moving,yaw=face+.116*sin(t*1.74+p.phase)*(1-moving)-.055*walk,lean=.038*sin(t*2.21+p.phase)-.047*moving+.046*hop;
+  const head=[tx+.054*sin(face)+.018*cos(face)*sin(t*2),lift+1.209+.01*sin(3*t),tz+.054*cos(face)-.018*sin(face)*sin(t*2)];
+  const socket=(a,b,c)=>{const Z=c*cos(lean)+b*sin(lean);return [head[0]+cos(yaw)*a+sin(yaw)*Z,head[1]+cos(lean)*b-sin(lean)*c,head[2]-sin(yaw)*a+cos(yaw)*Z]};
+  pose(S.fluffyBody,tx,lift,tz,face,.076*moving+.015*sin(t*3));
+  for(const n of ['fluffyHead','fluffyEyes'])pose(S[n],...head,yaw,lean);
+  S.fluffyBlink.hidden=true;
+  for(const s of [-1,1]){
+   const flick=pow(max(0,sin(t*1.96+s*1.3+p.phase)),25);
+   pose(S['fluffyEar'+s],...socket(s*.327,.247,.005),yaw+s*(.1+.18*flick),lean+.13*flick+.055*s*walk);
+   // A waving friend lifts one paw.
+   pose(S['fluffyArm'+s],tx+s*.298*cos(face),lift+.834,tz-s*.298*sin(face),face,p.wave&&s>0?-2.3+.45*sin(t*12):-.24-s*walk*.86-.43*hop+.063*sin(t*2.3+s));
+   const paw=S['fluffyFoot'+s],swing=s*walk*.74+s*hop*.58,step=max(0,s*cos(stride))*moving;
+   pose(paw,x+s*.186*cos(face),lift+.299+.048*step,z-s*.186*sin(face),face,swing);
+   const boot=S['boot'+s];paw.hidden=p.boots;boot.hidden=!p.boots;
+   if(p.boots)pose(boot,paw.at[0]+.051*sin(face),paw.at[1]-.144,paw.at[2]+.051*cos(face),face,swing*.7,.95)
+  }
+  const back=p.cloak?.416:.235;
+  pose(S.fluffyTail,tx-back*sin(face),lift+.415,tz-back*cos(face),face-.23+.38*sin(t*2.54)+.19*walk,.16*sin(t*3.1)-.065*hop);
+  if(p.crown)pose(S.crownKit,...socket(0,.388-1.505*.77,0),yaw,lean,.77);
+  if(p.cloak)pose(S.cape,tx,lift+.062,tz,face,.05*sin(t*5)+moving*.17,.686)
+ }
+}
 const state={x:0,z:6.55,yaw:0,pitch:-.182,face:.068,stride:0,moving:0,solved:0,zone:0,idle:4,hop:0,magic:0,finale:0};
 const terrainAt=(x,z)=>state.zone?0:floorY(x,z);
 function arrange(t,aspect){
@@ -2341,6 +2438,7 @@ function arrange(t,aspect){
   for(const name of mikeMeshes)parts[name].hidden=true;
   poseFluffy(t,lift,tx,tz,shut)
  }
+ posePals(t);
  if(zone===2){
   const cam=villageCam(t,aspect);
   poseCitizens(t,cam,typeof building!=='undefined'&&building);return cam
@@ -2417,7 +2515,7 @@ function renderer(gl){
  }
  let prev='';
  return function render(cam,t){
-  let key=[hero,state.zone===2?floor(t*6):0,kit.tiles.join(""),kit.crown,kit.cloak,kit.trophy,state.zone,state.solved,round(state.x*8),round(state.z*8),round(state.face*4),travellerState.active,travellerState.buddy,round(travellerState.arrive*8),!!state.finale].join(',');
+  let key=[hero,state.zone===2?floor(t*6):0,kit.tiles.join(""),kit.crown,kit.cloak,kit.trophy,state.zone,state.solved,round(state.x*8),round(state.z*8),round(state.face*4),travellerState.active,travellerState.buddy,round(travellerState.arrive*8),!!state.finale,pals.map(p=>p.live?p.hero+round(p.x*4)+':'+round(p.z*4):'').join('|')].join(',');
   if(key!==prev){
    g.bindFramebuffer(g.FRAMEBUFFER,fb);g.viewport(0,0,size,size);paint(depth,cam,true,t);prev=key;
   }
@@ -3684,7 +3782,7 @@ function roadHeader(){
  $('roadTrack').hidden=!r;
  if(r)$('roadFill').style.width=(100*clamp((r.rating-1500)/500))+'%';
  const s=W(),h=s?.hud;
- $('roadToday').textContent=h?[h.streak?h.streak+' på rad':'','Oppdrag '+h.questsDone+'/'+h.questsTotal,h.chestReady?'Kiste klar':'',h.challengers?h.challengers+(h.challengers===1?' utfordrer':' utfordrere'):''].filter(Boolean).join(' · '):''
+ $('roadToday').textContent=h?[h.friends?h.friends+(h.friends===1?' venn her':' venner her'):'',h.streak?h.streak+' på rad':'','Oppdrag '+h.questsDone+'/'+h.questsTotal,h.chestReady?'Kiste klar':'',h.challengers?h.challengers+(h.challengers===1?' utfordrer':' utfordrere'):''].filter(Boolean).join(' · '):''
 }
 function hostRoad(s){
  const h=s.hud;
@@ -3937,7 +4035,27 @@ function advance(dt){
 }
 const diamond='<svg viewBox="0 0 24 24"><path d="M12 5v8m0 4v1" stroke-width="2.8"/></svg>';
 const arrow='<svg viewBox="0 0 24 24"><path d="m6 5 12 7-12 7 3-7Z" fill="currentColor"/></svg>';
+const palTags=pals.map(p=>{
+ const el=document.createElement('button');el.className='palTag';el.hidden=true;
+ el.onclick=()=>{if(p.id)hostAct('friend:'+p.id)};$('palPins').append(el);return el
+});
+function palPins(cam){
+ pals.forEach((p,r)=>{
+  const el=palTags[r];
+  if(!p.live||modal()||state.finale){el.hidden=true;return}
+  const at=p.set[p.hero==='fluffy'?'fluffyBody':'mike'].at;
+  const offset=sub([at[0],terrainAt(at[0],at[2])+(p.hero==='fluffy'?1.98:1.78)+(p.crown?.32:0),at[2]],cam.pos),z=dot(offset,cam.look);
+  if(z<1.2||z>30){el.hidden=true;return}
+  const px=innerWidth*.5*(1+dot(offset,cam.right)*cam.lens[0]/z),py=innerHeight*.5*(1-dot(offset,cam.top)*cam.lens[1]/z);
+  el.hidden=px<24||px>innerWidth-24||py<64||py>innerHeight-24;
+  if(el.hidden)return;
+  const label=(p.wave?'👋 ':'')+p.name;
+  if(el.textContent!==label){el.textContent=label;el.setAttribute('aria-label','Venn i verden: '+p.name)}
+  el.style.left=px+'px';el.style.top=py+'px';el.style.zIndex=String(40-round(z))
+ })
+}
 function marker(cam){
+ palPins(cam);
  const r=goal();if(!r)return;
  const close=near();$('act').hidden=!close||modal()||!!state.finale;
  const el=$('target');
@@ -4078,6 +4196,7 @@ function start(){
  function frame(now){
   let dt=clamp((now-last)*.001,0,.054);last=now;
   if(hostPaused){requestAnimationFrame(frame);return}
+  palSync(now);
   let ratio=min(window.devicePixelRatio||1,1.65,sqrt((innerWidth<800?920000:1850000)/(innerWidth*innerHeight)));
   let w=max(1,round(innerWidth*ratio)),h=max(1,round(innerHeight*ratio));
   const resized=canvas.width!==w||canvas.height!==h;

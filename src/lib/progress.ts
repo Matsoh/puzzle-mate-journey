@@ -36,6 +36,8 @@ export type Progress = {
   motifs: Record<string, number>;
   /** Gold coins — earned from the daily chest, spent in the avatar workshop. */
   coins: number;
+  /** True when the player has chosen not to be seen by friends in the world. */
+  worldHidden?: boolean;
   /** Village saves are scoped to the signed-in player. */
   village?: Record<string, string>;
   villageHero?: import("./village").VillageHero;

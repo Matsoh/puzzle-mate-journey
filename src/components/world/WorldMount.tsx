@@ -7,6 +7,7 @@ import { pendingRequests } from "@/lib/rivals";
 import { getRivals, useRivals } from "@/lib/rivals-store";
 import { destinations, isVillageHero, trainingElo, villageHeroOf, villagePort, withVillageHero } from "@/lib/village";
 import { liveSnapshot } from "@/lib/world-host";
+import { currentPals, reportOwn } from "@/lib/world-pals-store";
 
 /** What the 3D file may call back into: `sync` after the player's numbers changed elsewhere, `pause` while a house is open. */
 type WorldWindow = Window & { goblinWorld?: { sync?: () => void; pause?: (on: boolean) => void } };
@@ -44,6 +45,10 @@ export function WorldMount({ active, act, onFail }: { active: boolean; act: (id:
       profile,
       /** Everything the world shows that comes from the game's rules (see src/lib/world-game.ts). */
       world: () => liveSnapshot(),
+      /** Multiplayer: the scene says where the player stands (a few times a second) … */
+      me: (raw: unknown) => { if (alive) reportOwn(raw); },
+      /** … and asks which friends to draw. Names come from their profiles; positions are validated numbers. */
+      pals: () => currentPals(),
       /** The 3D scene could not start or lost its graphics context: show the plain list instead. */
       failed: () => { if (alive) failRef.current(); },
       /** A tap on a card, a challenger or the chest. Unknown ids do nothing. */
