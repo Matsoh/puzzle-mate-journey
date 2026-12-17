@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { CLASSES } from "./curriculum";
+import { MONSTER_NAMES, isMonster } from "./monsters";
 import { OPPONENTS } from "./opponents";
 import { DEFAULT_PROGRESS, type Progress } from "./progress";
 import { emptyRivals, spawnWild } from "./rivals";
@@ -110,6 +111,13 @@ describe("challengers in the level", () => {
     expect(snapshot(i).hud.challengers).toBe(3);
   });
 
+  it("sends a creature of the Goblin world for each of them: ninja for the stranger, a giant for the leader, a ghost for Skyggen", () => {
+    const rivals = spawnWild(emptyRivals(), 1520, DAY, T);
+    const ch = challengers(input({ rivals }));
+    expect(ch.map((c) => `${c.kind}:${c.figure}`)).toEqual(["rival:ninja", "gym:yeti", "shadow:ghost"]);
+    expect(ch.every((c) => isMonster(c.figure))).toBe(true);
+  });
+
   it("forgets yesterday's challengers", () => {
     const rivals = spawnWild(emptyRivals(), 1520, "2026-12-14", T);
     expect(challengers(input({ rivals })).filter((c) => c.kind === "rival")).toEqual([]);
@@ -163,6 +171,13 @@ describe("the 3D file keeps to the contract", () => {
     expect(html).not.toMatch(/\bWebSocket\b|\bfetch\(|XMLHttpRequest|BroadcastChannel|EventSource|sendBeacon|RTCPeerConnection/);
     expect(html).toContain("host.pals()");
     expect(html).toContain("host.me?.(");
+  });
+
+  it("draws challengers as creatures the app hands over – it never picks or fetches a figure itself", () => {
+    expect(html).toContain("host.mesh(name)");
+    expect(html).toContain("c.figure");
+    for (const name of MONSTER_NAMES) expect(html, name).not.toMatch(new RegExp(`['"\`]${name}['"\`]`));
+    expect(html).not.toMatch(/\.gmon|\/monsters\//);
   });
 
   it("writes a friend's name as text, never as markup", () => {

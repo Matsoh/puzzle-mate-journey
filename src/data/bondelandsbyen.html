@@ -442,6 +442,9 @@ dialog .action{width:100%;margin-top:18px}
 .challenger em{position:absolute;top:-9px;right:-5px;display:grid;place-items:center;width:23px;height:23px;border-radius:50%;background:#ff3b30;color:#fff;font:900 15px/1 system-ui;font-style:normal;box-shadow:0 2px 6px #0008}
 .challenger.chest em,.challenger.gate em{display:none}
 .challenger span{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 9px;border-radius:12px;background:#0c282ff0;border:1px solid #ffda8d88;color:#ffe9b8;font-size:12px;font-weight:650}
+.challenger.live i{width:min(var(--s,54px),44px);height:min(var(--s,54px),44px)}
+.challenger.live.secret i,.challenger.live.shadow i,.challenger.live.gate i{display:none}
+.challenger.live:after{content:"";position:absolute;top:100%;left:50%;width:var(--w,60px);height:var(--h,0px);transform:translateX(-50%)}
 .challenger:hover i,.challenger:focus-visible i{box-shadow:0 0 0 3px #fff,0 8px 16px #0007}
 @keyframes challengerHop{0%,100%{translate:0 0}50%{translate:0 -7px}}
 
@@ -655,6 +658,10 @@ layout(location=0) in vec3 point;
 layout(location=1) in vec3 normal;
 layout(location=2) in vec3 color;
 layout(location=3) in float effect;
+// Creatures (see MONSTERS) come as baked poses: the next pose arrives here and morph glides between the two.
+layout(location=4) in vec3 point2;
+layout(location=5) in vec3 normal2;
+uniform float morph;
 out vec3 world,N,C;
 flat out int K;
 out vec2 uv;
@@ -666,8 +673,8 @@ vec3 turn(vec3 p) {
  return p;
 }
 void main(){
- vec3 p=turn(point*rot.z)+origin;
- C=color;K=int(effect+.1);N=turn(normal);uv=normal.xy;
+ vec3 p=turn(mix(point,point2,morph)*rot.z)+origin;
+ C=color;K=int(effect+.1);N=turn(mix(normal,normal2,morph));uv=normal.xy;
  if(K==2||K==6) {
    p.x+=sin(clock*1.65+p.z*1.6+p.x)*(.016+.003*abs(p.y));
  }
@@ -2270,7 +2277,7 @@ function tickCitizens(dt,quiet=false){
    let nx=c.x+dx*step/max(.0001,len),nz=c.z+dz*step/max(.0001,len);
    face=atan2(dx,dz);
    const blocked=o=>{let d=hypot(o.x-nx,o.z-nz);return o!==c&&d<(o===state?.95:.81)&&d<hypot(c.x-o.x,c.z-o.z)};
-   if(blocked(state)||citizens.some(blocked)||!townAllowed(nx,nz)){
+   if(blocked(state)||citizens.some(blocked)||monsters.some(m=>m.mesh&&hypot(m.x-nx,m.z-nz)<1.15&&hypot(m.x-nx,m.z-nz)<hypot(m.x-c.x,m.z-c.z))||!townAllowed(nx,nz)){
     c.wait+=dt;
     if(c.wait>.41+.09*i){
      c.wait=0;c.reroutes=(c.reroutes||0)+1;
@@ -2406,6 +2413,84 @@ function posePals(t){
 }
 const state={x:0,z:6.55,yaw:0,pitch:-.182,face:.068,stride:0,moving:0,solved:0,zone:0,idle:4,hop:0,magic:0,finale:0};
 const terrainAt=(x,z)=>state.zone?0:floorY(x,z);
+// MONSTERS · Challengers come to the square as creatures of the Goblin world. The app decides who gets which figure
+// (world().challengers[i].figure) and hands over the ready mesh (host.mesh(name)); this file never fetches anything
+// and never decides who they are. A mesh is a handful of baked poses that the renderer glides between.
+// The first two wait on either side of the path in front of the board, the next two behind it: all four are in view
+// from where the player starts, also on a phone held upright, and none hides behind a pawn statue.
+const monsterSpots=[[-1.65,3],[1.65,3],[-1.95,-3.5],[1.95,-3.5]];
+// Drifting sparkles around those nobody knows yet. Placed by a fixed pattern, so the seeded scenery is untouched.
+for(let i=0;i<18;i++){const a=i*2.4,r=.42+.5*(i*7%5)/4;spark(sin(a)*r,.15+1.45*(i*5%9)/8,cos(a)*r,.2+.05*(i%4),[0xb08cff,0x7df7ff,0xffffff][i%3],1)}
+const monsterAura=batch('monsterAura');monsterAura.glow=true;monsterAura.zone=2;
+const monsters=monsterSpots.map(([x,z],i)=>{
+ const b={id:'monster'+i,zone:2,verts:new Float32Array(0),at:[x,-999,z],yaw:0,tilt:0,scale:1,reuse:true,hidden:true,mesh:null,frame:0,blend:0};
+ const aura={id:'monsterAura'+i,zone:2,glow:true,verts:monsterAura.verts,at:[x,-999,z],yaw:0,tilt:0,scale:1,reuse:true,hidden:true};
+ batches.push(b,aura);
+ return {b,aura,x,z,key:'',secret:false,mesh:null,yaw:atan2(-x,-z),rise:0,hop:0,near:false,phase:i*1.9,top:0,shown:false}
+});
+const monsterMeshes=new Map();let monsterAsked=0,monsterClock=0;
+function adoptMesh(m){
+ // Copy into this document's own arrays and check the shape once. A figure that does not add up is never drawn.
+ try{
+  const verts=m.verts|0,frames=m.frames.map(f=>new Float32Array(f));
+  const index=m.index.BYTES_PER_ELEMENT===4?new Uint32Array(m.index):new Uint16Array(m.index),rgb=new Uint8Array(m.rgb);
+  const clips=m.clips.map(c=>({first:c.first|0,frames:c.frames|0,seconds:+c.seconds}));
+  if(verts<3||rgb.length!==verts*3||!frames.length||frames.some(f=>f.length!==verts*6)||index.length<3||index.length%3||index.some(k=>k>=verts))return null;
+  if(!clips.length||clips.some(c=>c.frames<1||c.first<0||c.first+c.frames>frames.length||!(c.seconds>=0)))return null;
+  const height=+m.height,tall=+m.tall,hover=+m.hover||0,mark=clamp(+m.mark||1,.5,1.1);
+  if(!(height>0)||!(tall>0&&tall<4)||!(hover>=0&&hover<2))return null;
+  return {verts,frames,index,rgb,clips,tall,hover,mark,scale:tall/height,wide:clamp((m.max[0]-m.min[0])*tall/height,.5,3),gl:null}
+ }catch{return null}
+}
+function monsterSync(now){
+ // Twice a second: who stands on the square, and has the app got their figures ready?
+ if(now-monsterAsked<500)return;monsterAsked=now;
+ const list=host?.mesh?(W()?.challengers||[]).slice(0,4):[];
+ monsters.forEach((m,i)=>{
+  const c=list[i],name=c&&typeof c.figure==='string'?c.figure:'';
+  if(m.key!==(c?c.id:'')){m.key=c?c.id:'';m.rise=0}
+  m.secret=!!(c&&c.secret);
+  let mesh=name?monsterMeshes.get(name):null;
+  if(mesh===undefined){
+   let raw=null;try{raw=host.mesh(name)}catch{}
+   if(raw){mesh=adoptMesh(raw);monsterMeshes.set(name,mesh)}
+  }
+  m.mesh=mesh||null
+ })
+}
+function poseMonsters(t,cam,edit){
+ const dt=clamp(t-monsterClock,0,.1);monsterClock=t;monsterAura.hidden=true;
+ for(const m of monsters){
+  const {b,aura,mesh}=m;
+  if(!mesh||edit){b.hidden=aura.hidden=true;m.rise=0;m.top=0;m.shown=false;continue}
+  // Pops up with a small bounce, turns to the player, and hops once when the player comes close.
+  const d=hypot(state.x-m.x,state.z-m.z),ground=hypot(m.x,m.z)<3.93?.054:0;
+  m.rise=min(1,m.rise+dt*1.5);
+  const want=d<8?atan2(state.x-m.x,state.z-m.z):atan2(-m.x,-m.z);
+  m.yaw+=atan2(sin(want-m.yaw),cos(want-m.yaw))*(1-Math.exp(-dt*4.5));
+  const close=d<2.1;if(close&&!m.near)m.hop=1;m.near=close;m.hop=max(0,m.hop-dt*2.4);
+  const clip=mesh.clips[0],at=clip.seconds>0?((t+m.phase)/clip.seconds%1)*clip.frames:0;
+  b.mesh=mesh;b.frame=clip.first+floor(at)%clip.frames;b.blend=at-floor(at);
+  const grow=1-pow(1-m.rise,3),size=mesh.scale*grow*(1+.2*sin(m.rise*Math.PI));
+  const lift=ground+mesh.hover*grow*(1+.22*sin(t*1.9+m.phase))+sin(m.hop*Math.PI)*.26;
+  // Same rule as the townsfolk: never stand between the camera and the player.
+  const a=sub([m.x,mesh.tall*.5,m.z],cam.pos),ahead=dot(a,cam.look);
+  b.hidden=ahead<.9||ahead<5.35&&abs(dot(a,cam.right))<.75&&abs(dot(a,cam.top))<1.2;
+  m.shown=!b.hidden;m.top=lift+mesh.tall*grow*mesh.mark;
+  pose(b,m.x,lift,m.z,m.yaw,0,size);
+  aura.hidden=b.hidden||!m.secret;aura.vao=monsterAura.vao;
+  if(!aura.hidden)pose(aura,m.x,lift,m.z,0,0,mesh.tall/1.7*grow)
+ }
+}
+// Where a challenger's name hangs: over its creature when one is drawn, else over the pawn statue as before.
+function monsterMark(i){
+ const m=monsters[i];
+ return m.top?{x:m.x,z:m.z,y:m.top+.08,live:true,shown:m.shown,h:m.top,w:m.mesh.wide}:{x:hostSlots[i][0],z:hostSlots[i][1],y:1.5,live:false}
+}
+// A creature is solid, but never traps the player: stepping away from it is always allowed.
+function monsterFree(x,z){
+ return monsters.every(m=>{if(!m.mesh)return true;const d=hypot(x-m.x,z-m.z);return d>.62||d>=hypot(state.x-m.x,state.z-m.z)})
+}
 function arrange(t,aspect){
  const {x,z,yaw,pitch,face,stride,moving,solved,zone,hop,magic}=state;
  for(const b of batches)b.hidden=(b.zone>=0&&b.zone!==zone);
@@ -2441,7 +2526,7 @@ function arrange(t,aspect){
  posePals(t);
  if(zone===2){
   const cam=villageCam(t,aspect);
-  poseCitizens(t,cam,typeof building!=='undefined'&&building);return cam
+  poseCitizens(t,cam,typeof building!=='undefined'&&building);poseMonsters(t,cam,typeof building!=='undefined'&&building);return cam
  }
  let dist=aspect<.8?5.64:4.85;
  for(const [u,v,r] of (zone?skyBlocks:colliders)){
@@ -2467,7 +2552,7 @@ function renderer(gl){
   const p=g.createProgram();
   g.attachShader(p,shader(g.VERTEX_SHADER,vertex));g.attachShader(p,shader(g.FRAGMENT_SHADER,fs));g.linkProgram(p);
   if(!g.getProgramParameter(p,g.LINK_STATUS))throw Error(g.getProgramInfoLog(p));
-  let u={};for(let name of ['clock','night','lantern','baking','origin','rot','eye','rightV','upV','look','lens','shadows','noiseMap'])u[name]=g.getUniformLocation(p,name);
+  let u={};for(let name of ['clock','night','lantern','baking','origin','rot','eye','rightV','upV','look','lens','shadows','noiseMap','morph'])u[name]=g.getUniformLocation(p,name);
   return {p,u};
  }
  const main=link(fragment),depth=link(depthFS);
@@ -2493,6 +2578,35 @@ function renderer(gl){
  g.framebufferTexture2D(g.FRAMEBUFFER,g.DEPTH_ATTACHMENT,T,sh,0);g.drawBuffers([g.NONE]);g.readBuffer(g.NONE);
  if(g.checkFramebufferStatus(g.FRAMEBUFFER)!==g.FRAMEBUFFER_COMPLETE)throw Error('Skyggekartet kunne ikke lastes');
  g.enable(g.DEPTH_TEST);g.blendFunc(g.ONE,g.ONE);
+ // A creature's mesh (from the app, see MONSTERS): one buffer per baked pose, one colour buffer, one index buffer.
+ // Vertex array i holds pose i together with the pose that follows it in its clip, so `morph` can glide between them.
+ function upload(m){
+  const tint=new Float32Array(m.verts*4);
+  for(let i=0;i<m.verts;i++){for(let k=0;k<3;k++)tint[i*4+k]=m.rgb[i*3+k]/255;tint[i*4+3]=7}
+  const store=(target,data)=>{const b=g.createBuffer();g.bindBuffer(target,b);g.bufferData(target,data,g.STATIC_DRAW);return b};
+  const colour=store(g.ARRAY_BUFFER,tint),poses=m.frames.map(f=>store(g.ARRAY_BUFFER,f));
+  const after=i=>{const c=m.clips.find(c=>i>=c.first&&i<c.first+c.frames);return c?c.first+(i-c.first+1)%c.frames:i};
+  const attr=(i,n,stride,at)=>{g.enableVertexAttribArray(i);g.vertexAttribPointer(i,n,g.FLOAT,false,stride,at)};
+  let elements=null;
+  const vaos=poses.map((buf,i)=>{
+   const vao=g.createVertexArray();g.bindVertexArray(vao);
+   g.bindBuffer(g.ARRAY_BUFFER,buf);attr(0,3,24,0);attr(1,3,24,12);
+   g.bindBuffer(g.ARRAY_BUFFER,colour);attr(2,3,16,0);attr(3,1,16,12);
+   g.bindBuffer(g.ARRAY_BUFFER,poses[after(i)]);attr(4,3,24,0);attr(5,3,24,12);
+   if(elements)g.bindBuffer(g.ELEMENT_ARRAY_BUFFER,elements);else elements=store(g.ELEMENT_ARRAY_BUFFER,m.index);
+   return vao
+  });
+  g.bindVertexArray(null);
+  return {vaos,type:m.index.BYTES_PER_ELEMENT===4?g.UNSIGNED_INT:g.UNSIGNED_SHORT}
+ }
+ function figure(b,u){
+  const m=b.mesh;
+  // Uploaded the first time it is drawn. If the graphics card says no, the creature is skipped and the world carries on.
+  if(m.gl===null){try{m.gl=upload(m)}catch{m.gl=false}}
+  if(!m.gl||!m.gl.vaos[b.frame])return;
+  g.uniform1f(u.morph,b.blend);g.bindVertexArray(m.gl.vaos[b.frame]);
+  g.drawElements(g.TRIANGLES,m.index.length,m.gl.type,0);g.uniform1f(u.morph,0)
+ }
  function paint(pass,cam,shadow,t){
   const {p,u}=pass;g.useProgram(p);
   g.uniform3fv(u.lantern,kit.lantern?parts.glowKit.at:[0,-999,0]);g.uniform1f(u.night,state.zone);g.uniform1i(u.baking,+shadow);g.uniform1f(u.clock,t);
@@ -2508,6 +2622,7 @@ function renderer(gl){
    for(const b of batches){
     if(b.hidden||glow!==!!b.glow||shadow&&b.id==='sky')continue;
     g.uniform3fv(u.origin,b.at);g.uniform3f(u.rot,b.yaw,b.tilt,b.scale);
+    if(b.mesh){figure(b,u);continue}
     g.bindVertexArray(b.vao);g.drawArrays(g.TRIANGLES,0,b.verts.length/10)
    }
    if(glow){g.depthMask(true);g.disable(g.BLEND)}
@@ -3729,10 +3844,11 @@ function hostChallengers(){
  return s?.challengers?.length?'<h3 class="eyebrow sectionTitle">Utfordrere i '+safeText(s.hud.levelName)+'</h3>'+s.challengers.map(challengerCard).join(''):''
 }
 function bindHost(){for(const b of $('townBody').querySelectorAll('[data-act]'))b.onclick=()=>hostAct(b.dataset.act)}
-// Challengers wait above the four pawn statues around the board; today's chest floats over its centre.
+// Challengers stand as creatures beside the board (see MONSTERS); until a figure is ready its marker waits above a pawn statue.
+// Today's chest floats over the centre of the board.
 const hostSlots=[[-2.612,2.612],[2.612,2.612],[-2.612,-2.612],[2.612,-2.612]],hostMarks=new Map();
 function hostPins(cam){
- const s=W(),list=(s?.challengers||[]).slice(0,4).map((c,i)=>({...c,x:hostSlots[i][0],z:hostSlots[i][1],y:1.5}));
+ const s=W(),list=(s?.challengers||[]).slice(0,4).map((c,i)=>({...c,...monsterMark(i)}));
  if(s?.hud?.chestReady)list.push({id:'chest',kind:'chest',name:'Dagens kiste',img:null,secret:false,x:0,z:0,y:1.15});
  const live=new Set(list.map(c=>c.id));
  for(const [id,el] of hostMarks)if(!live.has(id)){el.remove();hostMarks.delete(id)}
@@ -3749,7 +3865,9 @@ function hostPins(cam){
   const px=innerWidth*.5*(1+dot(offset,cam.right)*cam.lens[0]/z),py=innerHeight*.5*(1-dot(offset,cam.top)*cam.lens[1]/z);
   el.hidden=px<34||px>innerWidth-34||py<150||py>innerHeight-70||py<230&&px<270;
   if(el.hidden)continue;
-  el.style.left=clamp(px,66,innerWidth-66)+'px';el.style.top=py+'px';el.style.setProperty('--s',clamp(innerHeight*.5*cam.lens[1]/z*1.15,34,84)+'px');el.style.zIndex=String(40-round(z))
+  el.style.left=clamp(px,66,innerWidth-66)+'px';el.style.top=py+'px';el.style.setProperty('--s',clamp(innerHeight*.5*cam.lens[1]/z*1.15,34,84)+'px');el.style.zIndex=String(40-round(z));
+  el.classList.toggle('live',!!c.live);
+  if(c.live){const k=innerHeight*.5*cam.lens[1]/z;el.style.setProperty('--h',(c.shown?round(c.h*k):0)+'px');el.style.setProperty('--w',round(c.w*k)+'px')}
  }
 }
 // The app calls these: sync() after the player's numbers changed in a house, pause() while a house is open on top of the world.
@@ -3910,7 +4028,7 @@ function near(){
  return r&&distance(r.x,r.z)<=r.radius;
 }
 function walkable(x,z,stage=state.solved){
- if(inTown())return townAllowed(x,z);
+ if(inTown())return townAllowed(x,z)&&monsterFree(x,z);
  const guest=pending();if(guest>=0&&z<gates[guest].z+.72)return false;
  if(state.zone){
   if(z>9.51||z< -25.83)return false;
@@ -3926,7 +4044,7 @@ function walkable(x,z,stage=state.solved){
 function clearSegment(a,x,z){
  // Check the complete swept line, including corners of the bridge rails.
  let dx=x-a.x,dz=z-a.z;
- if(inTown())return townAllowed(a.x+dx*.5,a.z+dz*.5);
+ if(inTown())return townAllowed(a.x+dx*.5,a.z+dz*.5)&&monsterFree(a.x+dx*.5,a.z+dz*.5);
  if(state.zone){
   // The safe path is a union of the causeway strip and the four round islands.
   // Merge their exact intersections with the segment so no walk crosses a gap.
@@ -4196,7 +4314,7 @@ function start(){
  function frame(now){
   let dt=clamp((now-last)*.001,0,.054);last=now;
   if(hostPaused){requestAnimationFrame(frame);return}
-  palSync(now);
+  palSync(now);monsterSync(now);
   let ratio=min(window.devicePixelRatio||1,1.65,sqrt((innerWidth<800?920000:1850000)/(innerWidth*innerHeight)));
   let w=max(1,round(innerWidth*ratio)),h=max(1,round(innerHeight*ratio));
   const resized=canvas.width!==w||canvas.height!==h;

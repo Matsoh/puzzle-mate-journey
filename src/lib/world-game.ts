@@ -12,6 +12,7 @@ import { OPPONENTS, isUnlocked } from "./opponents";
 import type { Progress } from "./progress";
 import { dailyQuests, levelTitle, questDone } from "./quests";
 import { PERSONAS, gamesOf, h2h, pendingRequests, rivalDef, unread, type RivalState } from "./rivals";
+import { figureFor, type MonsterName } from "./monsters";
 import { levelFromXp, liveStreak } from "./rules";
 import { schoolDone } from "./school";
 import { ROUNDS, podiums, tierFor, tierInfo, tierOpen, type TourState } from "./tour";
@@ -38,7 +39,8 @@ export type Tone = "gold" | "alert" | "done" | "locked";
 export type Card = { id: string; icon: string; title: string; sub: string; tone?: Tone; badge?: string };
 export type PlaceKey = "school" | "gamehouse" | "hall" | "cinema" | "home" | "mike" | "post";
 /** Someone in the level who wants a game. `secret` hides who they are until met. */
-export type Challenger = { id: string; kind: "gym" | "rival" | "shadow" | "gate"; name: string; sub: string; line: string; img: string | null; secret: boolean };
+/** `figure` is the creature that stands on the square for this challenger (see monsters.ts). */
+export type Challenger = { id: string; kind: "gym" | "rival" | "shadow" | "gate"; name: string; sub: string; line: string; img: string | null; secret: boolean; figure: MonsterName };
 export type LevelView = { n: number; name: string; motto: string; from: number; to: number; state: RegionState; gyms: number; gymsBeaten: number; shadowBeaten: boolean };
 export type Hud = {
   name: string;
@@ -103,7 +105,7 @@ const go = (key: RouteKey, icon: string, title: string, sub: string, extra: Part
 
 /** Those who want a game in the level he stands in: the next gym leader, the faces that spotted him, Skyggen and the gate. */
 export function challengers(i: GameInput, c: WorldCtx = worldCtx(i)): Challenger[] {
-  const out: Challenger[] = [];
+  const out: Omit<Challenger, "figure">[] = [];
   const cur = worldView(c).find((v) => v.state === "current");
   // Mysterious players and rematches come first: they are the ones who came looking for him.
   for (const e of i.rivals.encounters) {
@@ -128,7 +130,7 @@ export function challengers(i: GameInput, c: WorldCtx = worldCtx(i)): Challenger
   if (gate) out.push({ id: "gate", kind: "gate", name: gate.title, sub: gate.sub, line: "Bestå eksamen, så åpner porten seg.", img: null, secret: false });
   const shadow = cur?.nodes.find((n) => n.kind === "shadow" && n.state === "open");
   if (shadow) out.push({ id: `shadow:${shadow.region}`, kind: "shadow", name: "Skyggen", sub: "Ingen vet hvor sterk den er", line: "…", img: shadow.img ?? null, secret: true });
-  return out;
+  return out.map((x) => ({ ...x, figure: figureFor(x.kind) }));
 }
 
 export function levels(c: WorldCtx): LevelView[] {
