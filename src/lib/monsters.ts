@@ -32,7 +32,7 @@ export const MONSTERS: Record<MonsterName, MonsterDef> = {
 };
 
 /** Økes når en figurfil bakes på nytt, så nettleseren og appens hurtiglager henter den nye. */
-export const MONSTER_REV = 1;
+export const MONSTER_REV = 2;
 
 export const MONSTER_NAMES = Object.keys(MONSTERS) as MonsterName[];
 export const isMonster = (s: unknown): s is MonsterName => typeof s === "string" && Object.hasOwn(MONSTERS, s);

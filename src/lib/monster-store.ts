@@ -1,7 +1,7 @@
-// Henter og husker monsterfigurene for 3D-verdenen. 3D-fila åpner aldri nettverket selv; den spør
-// etter en figur gjennom vertsporten (`mesh(navn)`), og får den herfra når den er lastet og kontrollert.
-import { decodeMonster, type MonsterMesh } from "./monster-mesh";
-import { MONSTERS, isMonster, monsterUrl, type MonsterDef, type MonsterName } from "./monsters";
+// Henter og husker figurene for 3D-verdenen. Eventyret (src/adventure) bruker figurene med skjelettet sitt;
+// landsbyens 3D-fil har ingen skjelettmotor og får dem som ferdige positurer gjennom vertsporten (`mesh(navn)`).
+import { decodeMonster, posedFrames, type MonsterClip, type MonsterMesh, type Vec3 } from "./monster-mesh";
+import { MONSTERS, MONSTER_REV, isMonster, monsterUrl, type MonsterDef, type MonsterName } from "./monsters";
 
 export type MonsterFigure = MonsterMesh & MonsterDef & { name: MonsterName };
 
@@ -30,5 +30,30 @@ export function monsterFigure(name: unknown, fetcher: typeof fetch = fetch): Mon
   return typeof hit === "string" ? null : hit;
 }
 
+/** Mike og Fluffy, til eventyrverdenen. */
+export async function heroFigures(fetcher: typeof fetch = fetch): Promise<{ mike: MonsterMesh; fluffy: MonsterMesh }> {
+  const get = async (name: string) => { const res = await fetcher(`/monsters/${name}.gmon?v=${MONSTER_REV}`), mesh = res.ok ? decodeMonster(await res.arrayBuffer()) : null; if (!mesh) throw new Error(`mangler ${name}`); return mesh; };
+  const [mike, fluffy] = await Promise.all([get("mike"), get("fluffy")]);
+  return { mike, fluffy };
+}
+
+/** Figuren slik landsbyens 3D-fil tegner den: hvileklippet som noen få ferdige positurer. */
+export type TownFigure = MonsterDef & { name: MonsterName; verts: number; index: Uint16Array; rgb: Uint8Array; frames: Float32Array[]; clips: MonsterClip[]; min: Vec3; max: Vec3; height: number };
+const TOWN_POSES = 6;
+const town = new Map<MonsterName, TownFigure>();
+export function townFigure(name: unknown, fetcher: typeof fetch = fetch): TownFigure | null {
+  const f = monsterFigure(name, fetcher);
+  const idle = f?.clips[0];
+  if (!f || !idle) return null;
+  let t = town.get(f.name);
+  if (!t) {
+    const rgb = new Uint8Array(f.verts * 3);
+    for (let v = 0; v < f.verts; v++) for (let k = 0; k < 3; k++) rgb[v * 3 + k] = f.rgba[v * 4 + k]!;
+    t = { name: f.name, tall: f.tall, hover: f.hover, mark: f.mark, verts: f.verts, index: f.index, rgb, frames: posedFrames(f, idle, TOWN_POSES), clips: [{ name: idle.name, first: 0, frames: TOWN_POSES, seconds: idle.seconds }], min: f.min, max: f.max, height: f.height };
+    town.set(f.name, t);
+  }
+  return t;
+}
+
 /** Bare for tester. */
-export function forgetMonsters() { figures.clear(); }
+export function forgetMonsters() { figures.clear(); town.clear(); }

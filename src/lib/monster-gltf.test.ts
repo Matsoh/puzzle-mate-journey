@@ -1,6 +1,7 @@
 import { deflateSync, inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { animationSeconds, bakeGltf, decodePng, type Atlas } from "./monster-gltf";
+import { decodeMonster, encodeMonster, posedFrames, type MonsterSource } from "./monster-mesh";
 
 /**
  * En liten modell med skjelett: en trekant som henger på ett ledd. Leddet står en enhet oppe,
@@ -48,37 +49,40 @@ function model() {
   return { gltf, buffers: [buffer], atlas };
 }
 
-describe("baking av glTF-modeller til monsterfigurer (utviklerverktøy)", () => {
+/** Hvor hjørnene havner i bilde `f`, avrundet. */
+function posed(source: MonsterSource, f: number): number[] {
+  const mesh = decodeMonster(encodeMonster({ ...source, clips: [{ name: "x", first: f, frames: 1, seconds: 0 }] }))!;
+  const out = posedFrames(mesh, mesh.clips[0]!, 1)[0]!;
+  return [0, 1, 2].flatMap((v) => [0, 1, 2].map((a) => Math.round(out[v * 6 + a]! * 1000) / 1000 + 0));
+}
+
+describe("baking av glTF-modeller til figurer (utviklerverktøy)", () => {
   it("henter fargen fra fargekartet der hjørnets UV peker", () => {
     const { gltf, buffers, atlas } = model();
     const { source } = bakeGltf(gltf, buffers, () => atlas, [{ name: "rest", animation: null, frames: 1 }]);
-    expect(Array.from(source.rgb)).toEqual([255, 0, 0, 0, 255, 0, 0, 0, 255]);
+    expect(Array.from(source.rgba)).toEqual([255, 0, 0, 0, 0, 255, 0, 0, 0, 0, 255, 0]);
     expect(Array.from(source.index)).toEqual([0, 1, 2]);
   });
 
   it("lar hvilestillingen stå som modellen er laget", () => {
     const { gltf, buffers, atlas } = model();
     const { source, info } = bakeGltf(gltf, buffers, () => atlas, [{ name: "rest", animation: null, frames: 1 }]);
-    const p = Array.from(source.frames[0]!.pos).map((v) => +v.toFixed(4));
-    expect(p).toEqual([0, 0, 0, 1, 0, 0, 0, 1, 0]);
-    expect(info).toMatchObject({ verts: 3, tris: 1, animations: ["Snu"] });
+    expect(posed(source, 0)).toEqual([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+    expect(info).toMatchObject({ verts: 3, tris: 1, joints: 1, animations: ["Snu"] });
   });
 
   it("regner ut skjelettet for hvert bilde og setter figuren på bakken", () => {
     const { gltf, buffers, atlas } = model();
     expect(animationSeconds(gltf as never, buffers, "Snu")).toBe(1);
-    const { source } = bakeGltf(gltf, buffers, () => atlas, [{ name: "idle", animation: "Snu", frames: 2 }]);
+    const { source, info } = bakeGltf(gltf, buffers, () => atlas, [{ name: "idle", animation: "Snu", frames: 2 }]);
     expect(source.clips).toEqual([{ name: "idle", first: 0, frames: 2, seconds: 1 }]);
     // Bilde 1 er midt i animasjonen: leddet (i høyde 1) er dreid 45° om z.
-    // Hjørnet (1,0,0) ligger (1,-1) fra leddet → (√2, 0) etter dreiingen → (√2, 1). Laveste punkt i alle bilder er 0.
-    const mid = Array.from(source.frames[1]!.pos).map((v) => +v.toFixed(4));
-    expect(mid.slice(3, 6)).toEqual([+Math.SQRT2.toFixed(4), 1, 0]);
-    // Hjørnet (0,0,0) ligger (0,-1) fra leddet → (sin45, -cos45) → (0.7071, 0.2929).
-    expect(mid.slice(0, 3)).toEqual([0.7071, 0.2929, 0]);
-    const floor = Math.min(...source.frames.flatMap((f) => Array.from(f.pos).filter((_, i) => i % 3 === 1)));
-    expect(floor).toBe(0);
-    // Normalene følger med leddet, men peker fortsatt rett ut av planet her.
-    expect(Array.from(source.frames[1]!.nrm).slice(0, 3).map((v) => +v.toFixed(4))).toEqual([0, 0, 1]);
+    // (1,0,0) ligger (1,-1) fra leddet → (√2, 0) etter dreiingen → (√2, 1). (0,0,0) → (0.707, 0.293).
+    expect(posed(source, 1).slice(0, 6)).toEqual([0.707, 0.293, 0, 1.414, 1, 0]);
+    expect(info.min[1]).toBe(0);
+    // Et klipp som spilles én gang ender i siste stilling (90°): (1,0,0) → (1, 2).
+    const once = bakeGltf(gltf, buffers, () => atlas, [{ name: "rest", animation: null, frames: 1 }, { name: "snu", animation: "Snu", frames: 3, once: true }]).source;
+    expect(posed(once, 3).slice(3, 6)).toEqual([1, 2, 0]);
   });
 
   it("sier tydelig fra når animasjonen ikke finnes", () => {

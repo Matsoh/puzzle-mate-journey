@@ -12,21 +12,27 @@ import { bakeGltf, decodePng, type Atlas, type BakeClip } from "../src/lib/monst
 import { decodeMonster, encodeMonster } from "../src/lib/monster-mesh";
 
 type Figure = { name: string; file: string; clips: BakeClip[] };
+const loop = (name: string, animation: string, frames: number): BakeClip => ({ name, animation, frames });
+const once = (name: string, animation: string, frames: number): BakeClip => ({ name, animation, frames, once: true });
+// Klippnavnene er felles for alle figurer, så oppførselen (src/adventure/creature.ts) slipper å vite hvem som er hvem.
+const BIG: BakeClip[] = [
+  loop("idle", "Idle", 12), loop("walk", "Walk", 14), loop("run", "Run", 10), once("jump", "Jump", 6), loop("air", "Jump_Idle", 5),
+  once("land", "Jump_Land", 5), once("wave", "Wave", 18), once("yes", "Yes", 16), once("no", "No", 16), once("hit", "HitReact", 8), once("taunt", "Punch", 10),
+];
+const BLOB: BakeClip[] = [
+  loop("idle", "Idle", 14), loop("walk", "Walk", 8), once("jump", "Jump", 7), loop("cheer", "Dance", 10),
+  once("wave", "Yes", 12), once("yes", "Yes", 12), once("no", "No", 12), once("hit", "HitRecieve", 6), once("taunt", "Bite_Front", 7),
+];
+const FLYING: BakeClip[] = [
+  loop("idle", "Flying_Idle", 14), loop("walk", "Fast_Flying", 12), once("wave", "Yes", 14), once("yes", "Yes", 14), once("no", "No", 14), once("hit", "HitReact", 7), once("taunt", "Headbutt", 14),
+];
+const big = (name: string, file: string): Figure => ({ name, file: `Big/glTF/${file}.gltf`, clips: BIG });
+const blob = (name: string, file: string): Figure => ({ name, file: `Blob/glTF/${file}.gltf`, clips: BLOB });
 const FIGURES: Figure[] = [
-  { name: "ninja", file: "Big/glTF/Ninja.gltf", clips: [{ name: "idle", animation: "Idle", frames: 6 }] },
-  { name: "yeti", file: "Big/glTF/Yeti.gltf", clips: [{ name: "idle", animation: "Idle", frames: 6 }] },
-  { name: "wizard", file: "Blob/glTF/Wizard.gltf", clips: [{ name: "idle", animation: "Idle", frames: 6 }] },
-  { name: "ghost", file: "Flying/glTF/Ghost.gltf", clips: [{ name: "idle", animation: "Flying_Idle", frames: 6 }] },
+  big("ninja", "Ninja"), big("yeti", "Yeti"), blob("wizard", "Wizard"), { name: "ghost", file: "Flying/glTF/Ghost.gltf", clips: FLYING },
   // Eventyret · Gaffelskogen
-  { name: "mushnub", file: "Blob/glTF/Mushnub.gltf", clips: [{ name: "idle", animation: "Idle", frames: 6 }] },
-  { name: "blob", file: "Blob/glTF/GreenBlob.gltf", clips: [{ name: "idle", animation: "Idle", frames: 6 }] },
-  { name: "bunny", file: "Big/glTF/Bunny.gltf", clips: [{ name: "idle", animation: "Idle", frames: 6 }] },
-  { name: "spiky", file: "Blob/glTF/GreenSpikyBlob.gltf", clips: [{ name: "idle", animation: "Idle", frames: 6 }] },
-  { name: "frog", file: "Big/glTF/Frog.gltf", clips: [{ name: "idle", animation: "Idle", frames: 6 }] },
-  { name: "mushbig", file: "Blob/glTF/Mushnub_Evolved.gltf", clips: [{ name: "idle", animation: "Idle", frames: 6 }] },
-  { name: "birb", file: "Big/glTF/Birb.gltf", clips: [{ name: "idle", animation: "Idle", frames: 6 }] },
-  { name: "orc", file: "Big/glTF/Orc.gltf", clips: [{ name: "idle", animation: "Idle", frames: 6 }] },
-  { name: "mushking", file: "Big/glTF/MushroomKing.gltf", clips: [{ name: "idle", animation: "Idle", frames: 6 }] },
+  blob("mushnub", "Mushnub"), blob("blob", "GreenBlob"), big("bunny", "Bunny"), blob("spiky", "GreenSpikyBlob"), big("frog", "Frog"),
+  blob("mushbig", "Mushnub_Evolved"), big("birb", "Birb"), big("orc", "Orc"), big("mushking", "MushroomKing"),
 ];
 
 const pack = process.argv[2];
@@ -58,5 +64,5 @@ for (const f of FIGURES) {
   if (!decodeMonster(bin)) throw new Error(`${f.name}: fila lot seg ikke lese tilbake`);
   writeFileSync(join(outDir, `${f.name}.gmon`), bin);
   const r = (a: number[]) => a.map((x) => x.toFixed(2)).join(", ");
-  console.log(`${f.name.padEnd(8)} ${String(info.verts).padStart(5)} hjørner ${String(info.tris).padStart(5)} trekanter  ${(bin.length / 1024).toFixed(0).padStart(4)} kB  fra [${r(info.min)}] til [${r(info.max)}]  klipp: ${info.clips.map((c) => `${c.name} ${c.frames}×/${c.seconds.toFixed(2)}s`).join(", ")}`);
+  console.log(`${f.name.padEnd(8)} ${String(info.verts).padStart(5)} hjørner ${String(info.tris).padStart(5)} trekanter ${String(info.joints).padStart(2)} ledd  ${(bin.length / 1024).toFixed(0).padStart(4)} kB  fra [${r(info.min)}] til [${r(info.max)}]  ${info.clips.length} klipp`);
 }

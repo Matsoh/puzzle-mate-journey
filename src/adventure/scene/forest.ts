@@ -1,0 +1,295 @@
+// Alt som står i Gaffelskogen: trær med bustete løv, sopper som gynger, steiner, stjernebrua, portene,
+// springerbrettet og Soppkongens ruin. Formene bygges i kode fra tallene i ../gaffelskogen.ts.
+import * as THREE from "three";
+import type { Ground } from "../ground";
+import { ARENA, BOARD, FALL, LANTERN, LEVELS, MUSHROOMS, PATH, POND, POOL, RAMP, ROCKS, STAIRS, STUMPS, TABLES, TREES, cliffZ, riverZ, wallZ, type Mushroom } from "../gaffelskogen";
+import { SIZE } from "../forkboard";
+import { NOISE, at, branch, instanced, knightGeometry, lump, merge, mixed, paint, pieceGeometry, rng, scatter, shade, slab, split, tint, type Rng, type Tint } from "./kit";
+import { grows } from "./land";
+
+const V = (list: [number, number][]) => list.map(([x, y]) => new THREE.Vector2(x, y));
+
+/** En klase med blader, tegnet på et lerret én gang. */
+function leafTexture(): THREE.Texture {
+  const c = document.createElement("canvas"); c.width = c.height = 128;
+  const g = c.getContext("2d");
+  if (g) {
+    const r = rng(9);
+    for (let i = 0; i < 34; i++) {
+      const a = r() * 6.283, d = Math.sqrt(r()) * 44, s = 13 + r() * 10, l = 175 + r() * 80;
+      g.save(); g.translate(64 + Math.cos(a) * d, 64 + Math.sin(a) * d); g.rotate(a + (r() - 0.5) * 1.6);
+      g.fillStyle = `rgb(${l},${l},${l})`; g.beginPath(); g.moveTo(-s, 0); g.quadraticCurveTo(0, -s * 0.72, s, 0); g.quadraticCurveTo(0, s * 0.72, -s, 0); g.fill(); g.restore();
+    }
+  }
+  const t = new THREE.CanvasTexture(c); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4;
+  return t;
+}
+
+/** Løv: tusenvis av bladklaser som alltid vender mot kameraet, men lyssettes som om trekronen var en kule. */
+class Foliage {
+  private at4: number[] = []; private nor: number[] = []; private col: number[] = [];
+  add(x: number, y: number, z: number, n: THREE.Vector3, size: number, c: THREE.Color) { this.at4.push(x, y, z, size); this.nor.push(n.x, n.y, n.z); this.col.push(c.r, c.g, c.b); }
+  build(): THREE.Mesh {
+    const g = new THREE.InstancedBufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
+    g.setAttribute("at4", new THREE.InstancedBufferAttribute(new Float32Array(this.at4), 4)); g.setAttribute("lit", new THREE.InstancedBufferAttribute(new Float32Array(this.nor), 3)); g.setAttribute("tone", new THREE.InstancedBufferAttribute(new Float32Array(this.col), 3));
+    g.instanceCount = this.at4.length / 4; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e4);
+    const m = paint({ vertexColors: false }, {
+      rim: 0, uniforms: { uLeaf: { value: leafTexture() } },
+      vertexHead: "attribute vec4 at4; attribute vec3 lit; attribute vec3 tone; varying vec2 vLeaf; varying vec3 vTone;",
+      vertex: "transformed=at4.xyz; vLeaf=position.xy*.5+.5; vTone=tone;",
+      fragmentHead: "varying vec2 vLeaf; varying vec3 vTone; uniform sampler2D uLeaf;",
+      color: "vec4 leaf=texture2D(uLeaf,vLeaf); if(leaf.a<.42) discard; diffuseColor.rgb=vTone*(.62+.5*leaf.r);",
+    });
+    const base = m.onBeforeCompile;
+    m.onBeforeCompile = (s, gl) => {
+      base(s, gl);
+      s.vertexShader = s.vertexShader.replace("#include <beginnormal_vertex>", "vec3 objectNormal=lit;").replace("#include <project_vertex>", `
+        vec4 mvPosition=viewMatrix*vec4(transformed,1.);
+        float turn=at4.x*3.1+at4.z*1.7+.14*sin(uTime*1.3+at4.x*.6+at4.y*.4); float cs=cos(turn),sn=sin(turn);
+        mvPosition.xy+=mat2(cs,sn,-sn,cs)*position.xy*at4.w; mvPosition.x+=.09*sin(uTime*1.1+at4.x*.35+at4.z*.25)*at4.w;
+        gl_Position=projectionMatrix*mvPosition;`);
+    };
+    const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.receiveShadow = true;
+    return mesh;
+  }
+}
+
+export type Cap = { def: Mushroom; group: THREE.Group; squash: number; grow: number };
+export type Forest = {
+  root: THREE.Group;
+  caps: Map<string, Cap>;
+  bridge: THREE.Mesh[];
+  doors: { root: THREE.Group; castle: THREE.Group };
+  lilies: { id: string; mesh: THREE.Mesh }[];
+  tiles: THREE.InstancedMesh;
+  /** Lyktene som lyser (for glød og møll). */
+  lamps: THREE.Vector3[];
+  lantern: THREE.Mesh;
+  king: THREE.Group;
+};
+
+const CAPS = { red: [0xe2402f, 0xff7a4a], blue: [0x2f86e0, 0x64d2f5], violet: [0x8a4fd6, 0xd07ae8], gold: [0xf2a324, 0xffdc5e] } as const;
+/** Soppen: hatten er flat på midten (så føttene står der de skal) og bøyer seg ned mot kanten. */
+function mushroom(r: Rng, m: Pick<Mushroom, "r" | "stem" | "color"> & { tall: number }, spots = 11, round = 40): THREE.BufferGeometry {
+  const [dark, light] = CAPS[m.color], R = m.r, thick = Math.min(1.5, R * 0.42), parts: THREE.BufferGeometry[] = [];
+  const drop = (t: number) => -thick * 0.95 * Math.pow(t, 3.6);
+  const top: [number, number][] = [[0, 0.02]]; const rings = round > 20 ? 12 : 5; for (let i = 1; i <= rings; i++) { const t = i / rings; top.push([R * t, drop(t) + 0.02]); }
+  top.push([R * 0.985, drop(1) - thick * 0.16], [R * 0.9, drop(1) - thick * 0.2]);
+  parts.push(tint(new THREE.LatheGeometry(V([...top].reverse()), round), (p) => mixed(light, dark, Math.pow(Math.hypot(p.x, p.z) / R, 1.6) * 0.95), 0.05));
+  // Lamellene under, med svak glød.
+  parts.push(tint(new THREE.LatheGeometry(V([[m.stem * 0.8, -thick * 0.62], [R * 0.55, -thick * 0.8], [R * 0.92, drop(1) - thick * 0.18]]), round), (p) => mixed(0xfff0cf, 0xe8b483, (Math.sin(Math.atan2(p.x, p.z) * 40) + 1) / 2), 0.3));
+  for (let i = 0; i < spots; i++) {
+    const a = i * 2.4 + r() * 0.5, t = 0.25 + 0.68 * Math.sqrt((i + 0.4) / spots), s = R * (0.075 + r() * 0.075), x = Math.sin(a) * R * t, z = Math.cos(a) * R * t, tilt = Math.atan(thick * 0.95 * 3.6 * Math.pow(t, 2.6) / R);
+    const g = new THREE.SphereGeometry(s, round > 20 ? 12 : 6, round > 20 ? 7 : 4); g.scale(1, 0.32, 1); g.rotateX(tilt); g.rotateY(a); parts.push(tint(g.translate(x, drop(t) + 0.02, z), 0xfff7e2, 0.12));
+  }
+  const h = m.tall, w = m.stem;
+  parts.push(tint(new THREE.LatheGeometry(V([[w * 1.75, -h], [w * 1.5, -h * 0.93], [w * 1.08, -h * 0.72], [w * 0.92, -h * 0.4], [w * 0.95, -thick * 0.9], [w * 1.25, -thick * 0.6]]), round > 20 ? 18 : 7), (p) => mixed(0xd9b88e, 0xfff3dc, (p.y + h) / h)));
+  const ring: [number, number][] = [[w * 0.9, -h * 0.3], [w * 1.75, -h * 0.36], [w * 1.7, -h * 0.385], [w * 0.92, -h * 0.34]];
+  if (h > 1.4) parts.push(tint(new THREE.LatheGeometry(V(ring), 18), 0xfff1d6));
+  return merge(parts);
+}
+
+function trees(root: THREE.Group, g: Ground, detail: number) {
+  const r = rng(2024), wood: THREE.BufferGeometry[] = [], core: THREE.BufferGeometry[] = [], leaves = new Foliage(), N = new THREE.Vector3();
+  const greens = [0x4fae3e, 0x6cc24a, 0x3d9a4c, 0x8fcf4f], high = [0xe9a23b, 0xf0c04a, 0xd9793a, 0xa9c24c], top = [0xe27fae, 0xf0a7c4, 0xc96aa8, 0xf6c9a0];
+  const crown = (x: number, y: number, z: number, rad: number, tone: number, cards: number, solid: boolean) => {
+    if (solid) core.push(tint(at(lump(r, 1, 0.3), x, y - rad * 0.06, z, 0, r() * 6, 0, [rad * 0.82, rad * 0.66, rad * 0.82]), () => shade(tone, 0.42)));
+    for (let i = 0; i < cards; i++) {
+      const u = r() * 2 - 1, a = r() * 6.283, q = Math.sqrt(1 - u * u); N.set(Math.cos(a) * q, u, Math.sin(a) * q); if (N.y < -0.55) N.y *= -0.6;
+      const k = rad * (0.78 + r() * 0.26), light = 0.72 + 0.42 * (N.y * 0.5 + 0.5) + (r() - 0.5) * 0.18;
+      leaves.add(x + N.x * k, y + N.y * k * 0.78, z + N.z * k, N.clone().normalize(), rad * (0.3 + r() * 0.16), shade(tone, light));
+    }
+  };
+  for (const t of TREES) {
+    const y = g.terrain(t.x, t.z) - 0.3, lean = r.range(-0.9, 0.9), lean2 = r.range(-0.9, 0.9), palette = y > 12 ? top : y > 6 ? high : greens, bark = r.pick([0x7a5238, 0x8a6242, 0x6d4a3a]);
+    const P = (f: number, rad: number): [number, number, number, number] => [t.x + lean * f + Math.sin(f * 5) * 0.25, y + t.h * f, t.z + lean2 * f, t.r * rad];
+    const barkTint = (p: THREE.Vector3) => mixed(bark, 0xb98b5a, 0.35 + 0.35 * Math.sin(p.x * 9 + p.z * 7 + p.y * 1.3)).multiplyScalar(0.75 + 0.35 * Math.min(1, (p.y - y) / 5));
+    wood.push(tint(branch([P(0, 1.55), P(0.06, 1.12), P(0.25, 0.92), P(0.55, 0.7), P(0.82, 0.4)], 10), barkTint));
+    for (let i = 0; i < 5; i++) { const a = (i / 5) * 6.283 + r(), l = t.r * r.range(2, 3.1), X = t.x + Math.sin(a) * l, Z = t.z + Math.cos(a) * l; wood.push(tint(branch([[t.x + Math.sin(a) * t.r * 0.5, y + t.r * 1.9, t.z + Math.cos(a) * t.r * 0.5, t.r * 0.5], [t.x + Math.sin(a) * t.r * 1.3, y + t.r * 0.75, t.z + Math.cos(a) * t.r * 1.3, t.r * 0.42], [X, g.terrain(X, Z) - 0.1, Z, 0.07]], 6), barkTint)); }
+    const count = 5 + Math.floor(r() * 2);
+    for (let i = 0; i < count; i++) {
+      const f = i === 0 ? 0.98 : r.range(0.62, 0.9), a = i * 2.4 + r(), d = i === 0 ? 0 : t.h * r.range(0.16, 0.25), [bx, by, bz] = P(f, 1), x = bx + Math.sin(a) * d, z = bz + Math.cos(a) * d, yy = by + r.range(0.2, 1.2);
+      if (i) wood.push(tint(branch([[...P(f * 0.82, 1).slice(0, 3), t.r * 0.34] as [number, number, number, number], [(bx + x) / 2, by - 0.4, (bz + z) / 2, t.r * 0.2], [x, yy, z, 0.06]], 5), barkTint));
+      crown(x, yy + 0.6, z, t.h * r.range(0.17, 0.225), r.pick(palette), Math.round(58 * detail), true);
+    }
+  }
+  // Skogen rundt: enklere trær som lukker verden inne uten å stenge utsikten mot ruinen.
+  const L = g.level; let n = 0;
+  for (let i = 0; i < 900 && n < 150; i++) {
+    const x = r.range(L.minX + 2, L.maxX - 2), z = r.range(L.minZ + 2, L.maxZ - 1), edge = Math.max(Math.abs(x) - 37.5, z - 48.5, -79 - z);
+    if (edge < 0) continue;
+    n++;
+    const y = g.terrain(x, z) - 0.4, h = r.range(8, 14), palette = z < -56 ? top : z < -33 ? high : greens, tone = r.pick(palette);
+    wood.push(tint(branch([[x, y, z, 0.55], [x + r.range(-0.4, 0.4), y + h * 0.4, z, 0.36], [x + r.range(-0.5, 0.5), y + h * 0.8, z, 0.14]], 6), () => shade(0x7a5238, 0.8)));
+    for (let k = 0; k < 3; k++) crown(x + r.range(-1.5, 1.5), y + h * (0.62 + k * 0.17), z + r.range(-1.5, 1.5), h * (0.23 - k * 0.035), tone, Math.round(26 * detail), true);
+  }
+  root.add(split(merge(wood), paint({}, { rim: 0.3, fill: 0.1, vertexHead: "varying vec3 vW;", vertex: "vW=position;", fragmentHead: `varying vec3 vW; ${NOISE}`, color: "float bk=vnoise(vec2((vW.x-vW.z)*2.6+vnoise(vW.yx*.9)*1.4, vW.y*.55))*.6+vnoise(vec2((vW.x+vW.z)*6., vW.y*1.3))*.4; diffuseColor.rgb*=.62+.62*smoothstep(.18,.62,bk);" })), split(merge(core), paint({}, { rim: 0.1 })));
+  root.add(leaves.build());
+}
+
+function boulders(root: THREE.Group, g: Ground) {
+  const r = rng(31), list: Parameters<typeof instanced>[2] = [], cliff = [0xb7a88a, 0x9c9282, 0xcabb98, 0x8a8798];
+  const line = (edge: (x: number) => number, low: number, high: number, skip: (x: number) => boolean) => {
+    for (let x = -43; x < 43; x += r.range(1, 1.9)) {
+      if (skip(x)) continue;
+      const z = edge(x); if (Math.abs(edge(x + 0.4) - edge(x - 0.4)) > 1.4) continue;
+      for (const f of [0.12, 0.45, 0.8]) if (r() < 0.8) list.push({ x: x + r.range(-0.5, 0.5), y: low + (high - low) * f + r.range(-0.5, 0.4), z: z + 0.55 - f * 0.75 + r.range(-0.15, 0.25), ry: r() * 6, rx: r() * 6, s: [r.range(0.8, 1.7), r.range(0.8, 1.5), r.range(0.6, 1.05)], c: r.pick(cliff) });
+      if (r() < 0.5) list.push({ x: x + r.range(-1, 1), y: low + r.range(-0.1, 0.35), z: z + r.range(1.4, 3), ry: r() * 6, rx: r(), s: r.range(0.3, 0.85), c: r.pick(cliff) });
+    }
+  };
+  line(cliffZ, 2.4, LEVELS.cliff, (x) => Math.abs(x - RAMP.x) < 4.6 || Math.abs(x - FALL.x) < 2.6);
+  line(wallZ, LEVELS.cliff, LEVELS.top, (x) => Math.abs(x) < 5.2);
+  for (const s of [-1, 1]) for (let z = RAMP.from - 5; z > RAMP.to + 5; z -= r.range(1.6, 2.6)) list.push({ x: RAMP.x + s * r.range(3.5, 4.2), y: g.terrain(RAMP.x, z) + r.range(0, 1), z, ry: r() * 6, rx: r() * 6, s: r.range(0.6, 1.25), c: r.pick(cliff) });
+  // Elvebredden og litt strø.
+  for (let i = 0; i < 130; i++) { const x = r.range(-42, 42), s = r.pick([-1, 1]), z = riverZ(x) + s * r.range(5.4, 7.6); if (Math.abs(x) < 3.4) continue; const y = g.terrain(x, z); if (y > 1.3 || y < -1.6) continue; list.push({ x, y: y - 0.05, z, ry: r() * 6, rx: r() * 6, s: r.range(0.18, 0.75), c: r.pick(cliff) }); }
+  for (const p of [POND, POOL]) for (let i = 0; i < 22; i++) { const a = r() * 6.283, d = p.r + r.range(0.1, 1); const x = p.x + Math.sin(a) * d, z = p.z + Math.cos(a) * d; list.push({ x, y: g.terrain(x, z), z, ry: r() * 6, s: r.range(0.16, 0.5), c: r.pick(cliff) }); }
+  for (const q of ROCKS) { list.push({ x: q.x, y: q.y - q.h * 0.52, z: q.z, ry: r() * 6, s: [q.r * 1.12, q.h * 0.56, q.r * 1.12], c: r.pick(cliff) }); }
+  root.add(scatter(tint(lump(r, 1, 0.42), 0xffffff), paint({ flatShading: true }, { rim: 0.3 }), list, true, 90));
+  // Flate moseheller på toppen av steinene man kan stå på.
+  root.add(instanced(tint(at(lump(r, 1, 0.3), 0, 0, 0, 0, 0, 0, [1, 0.18, 1]), 0xffffff), paint({}, { rim: 0.4 }), ROCKS.map((q) => ({ x: q.x, y: q.y - 0.1, z: q.z, ry: r() * 6, s: [q.r * 1.02, 0.9, q.r * 1.02] as [number, number, number], c: 0x7cc04a }))));
+}
+
+function flowers(root: THREE.Group, g: Ground, detail: number) {
+  const r = rng(808), heads: Parameters<typeof instanced>[2] = [], stems: Parameters<typeof instanced>[2] = [], small: Parameters<typeof instanced>[2] = [], ferns: Parameters<typeof instanced>[2] = [];
+  const tones = [[0xff6f91, 0xffc2d1], [0xffd23f, 0xfff0a8], [0xffffff, 0xffe9b8], [0xb388ff, 0xe1d0ff], [0xff8a4c, 0xffd0a8]];
+  for (let i = 0; i < 260 * detail; i++) {
+    const cx = r.range(-36, 36), cz = r.range(-77, 47); if (!grows(g, cx, cz, 0.4)) continue;
+    const tone = r.pick(tones);
+    for (let k = 0; k < 4 + r() * 6; k++) { const x = cx + r.range(-1.3, 1.3), z = cz + r.range(-1.3, 1.3); if (!grows(g, x, z)) continue; const y = g.terrain(x, z), h = r.range(0.32, 0.62), s = r.range(0.75, 1.25); stems.push({ x, y, z, s: [1, h, 1] }); heads.push({ x, y: y + h, z, ry: r() * 6, rx: r.range(-0.4, 0.4), rz: r.range(-0.4, 0.4), s, c: r.pick(tone) }); }
+  }
+  for (let i = 0; i < 300 * detail; i++) { const x = r.range(-38, 38), z = r.range(-78, 48); if (!grows(g, x, z, 0.2)) continue; const y = g.terrain(x, z); if (r() < 0.45) small.push({ x, y, z, ry: r() * 6, s: r.range(0.16, 0.42), c: r.pick([0xffffff, 0xffd9c0, 0xd6ecff]) }); else ferns.push({ x, y: y - 0.05, z, ry: r() * 6, s: r.range(0.6, 1.35), c: r.pick([0x5fb84a, 0x3f9f5a, 0x86c94e]) }); }
+  const petal = merge(Array.from({ length: 5 }, (_, i) => { const p = new THREE.SphereGeometry(0.075, 5, 3); p.scale(1, 0.35, 1.5); p.translate(0, 0, 0.1); p.rotateX(-0.3); p.rotateY((i / 5) * 6.283); return tint(p, 0xffffff, 0.12); }).concat(tint(at(new THREE.OctahedronGeometry(0.06, 0), 0, 0.03, 0), 0xffc42e, 0.3)));
+  root.add(scatter(petal, paint({}, { glow: true, rim: 0.3 }), heads, false, 42));
+  root.add(scatter(tint(at(new THREE.CylinderGeometry(0.014, 0.02, 1, 3, 1, true), 0, 0.5, 0), 0x4f9a3c), paint(), stems, false, 26));
+  root.add(scatter(mushroom(r, { r: 1, stem: 0.32, color: "red", tall: 1.5 }, 6, 14).translate(0, 1.5, 0), paint({}, { glow: true }), small, true, 46));
+  const fern = merge(Array.from({ length: 8 }, (_, i) => { const leaf = new THREE.PlaneGeometry(0.26, 1, 2, 5), p = leaf.attributes["position"]!; for (let k = 0; k < p.count; k++) { const t = p.getY(k) + 0.5, w = p.getX(k) * Math.sin(Math.min(1, t * 1.02) * Math.PI) * 1.25; p.setXYZ(k, w, Math.sin(t * 2) * 0.55, t * 0.95 - Math.abs(w) * 0.2); } leaf.rotateY((i / 8) * 6.283 + (i % 2) * 0.2); return tint(leaf, (v) => shade(0xffffff, 0.55 + 0.5 * Math.min(1, v.y * 1.6))); }));
+  root.add(scatter(fern, paint({ side: THREE.DoubleSide }, { sway: 0.05, rim: 0.4 }), ferns, false, 46));
+}
+
+function props(root: THREE.Group, g: Ground): THREE.Vector3[] {
+  const r = rng(5150), lamps: THREE.Vector3[] = [], list: Parameters<typeof instanced>[2] = [];
+  const lamp = merge([
+    tint(branch([[0, 0, 0, 0.11], [0.05, 1.1, 0, 0.075], [0.02, 1.9, 0.05, 0.06], [0.12, 2.3, 0.3, 0.05], [0.12, 2.22, 0.52, 0.04]], 6), 0x6d4a34, 0),
+    tint(at(new THREE.CylinderGeometry(0.2, 0.15, 0.4, 6), 0.12, 1.88, 0.55), 0xffc766, 1.6), tint(at(new THREE.ConeGeometry(0.33, 0.26, 6), 0.12, 2.2, 0.55), 0x3f5d4a, 0), tint(at(new THREE.CylinderGeometry(0.24, 0.2, 0.07, 6), 0.12, 1.66, 0.55), 0x3f5d4a, 0),
+  ]);
+  for (let i = 1; i < PATH.length; i += 1) {
+    const [ax, az] = PATH[i - 1]!, [bx, bz] = PATH[i]!, mx = (ax + bx) / 2, mz = (az + bz) / 2, d = Math.hypot(bx - ax, bz - az), s = i % 2 ? 1 : -1, x = mx + ((bz - az) / d) * 2.3 * s, z = mz - ((bx - ax) / d) * 2.3 * s, y = g.terrain(x, z);
+    if (y < g.waterAt(x, z) + 0.3 || g.slope(x, z).tan > 0.6 || (Math.abs(mx) < 4 && mz < -48)) continue;
+    const ry = Math.atan2(mx - x, mz - z); list.push({ x, y: y - 0.05, z, ry, s: 1.05 });
+    lamps.push(new THREE.Vector3(x + Math.sin(ry) * 0.58, y + 1.95, z + Math.cos(ry) * 0.58));
+  }
+  root.add(instanced(lamp, paint({}, { glow: true }), list));
+  // Gåtemesterens bord: sjakkbrett, bok og en boblende flaske.
+  const table = merge([
+    tint(at(new THREE.CylinderGeometry(0.85, 0.8, 0.12, 9), 0, 0.74, 0), 0x9a6a42, 0), tint(at(new THREE.CylinderGeometry(0.3, 0.46, 0.72, 8), 0, 0.34, 0), 0x7a5238, 0),
+    ...Array.from({ length: 16 }, (_, i) => tint(at(new THREE.BoxGeometry(0.19, 0.04, 0.19), -0.285 + (i % 4) * 0.19, 0.82, -0.285 + Math.floor(i / 4) * 0.19), (i + Math.floor(i / 4)) % 2 ? 0x2c4a63 : 0xf6e6c0, 0)),
+    tint(at(new THREE.BoxGeometry(0.34, 0.1, 0.26), 0.58, 0.85, -0.1, 0, 0.5, 0), 0xb4423a, 0), tint(at(new THREE.SphereGeometry(0.12, 10, 8), -0.56, 0.92, 0.12), 0x5ff0d0, 0.9), tint(at(new THREE.CylinderGeometry(0.04, 0.05, 0.14, 6), -0.56, 1.05, 0.12), 0xcfe8e0, 0),
+  ]);
+  root.add(instanced(table, paint({}, { glow: true }), TABLES.map((t) => ({ x: t.x, y: g.terrain(t.x, t.z), z: t.z, ry: r() * 6 }))));
+  const stump = merge([tint(new THREE.CylinderGeometry(0.96, 1.06, 1, 12, 1).translate(0, -0.5, 0), (p) => mixed(0x7a5238, 0xa87a4e, 0.5 + 0.5 * Math.sin(Math.atan2(p.x, p.z) * 9))), tint(at(new THREE.CylinderGeometry(0.86, 0.9, 0.05, 14), 0, 0.01, 0), 0xe6c08a), tint(at(new THREE.TorusGeometry(0.5, 0.035, 4, 18), 0, 0.045, 0, Math.PI / 2), 0xb98a55), tint(at(new THREE.TorusGeometry(0.24, 0.03, 4, 12), 0, 0.045, 0, Math.PI / 2), 0xb98a55)]);
+  root.add(instanced(stump, paint({}, { rim: 0.4 }), STUMPS.map((s) => ({ x: s.x, y: s.top, z: s.z, ry: r() * 6, s: [s.r, Math.max(1.2, s.top - g.terrain(s.x, s.z) + 0.6), s.r] as [number, number, number] }))));
+  return lamps;
+}
+
+function bridge(root: THREE.Group): THREE.Mesh[] {
+  const m = paint({}, { glow: true, rim: 0.4 });
+  const row = (flip: boolean) => merge([...[0, 1, 2].map((k) => tint(slab(1.34, 0.42, 1.44, 0.09).translate(-1.38 + k * 1.38, -0.21, 0), (k + (flip ? 1 : 0)) % 2 ? 0x34557c : 0xf6e7c4, 0)), tint(slab(4.3, 0.3, 1.3, 0.08).translate(0, -0.42, 0), 0x8d8478, 0), ...[-1, 1].map((s) => tint(at(new THREE.BoxGeometry(0.09, 0.1, 1.4), s * 2.12, -0.05, 0), 0xffc34d, 0.8))]);
+  const tiles = Array.from({ length: 10 }, (_, i) => { const t = new THREE.Mesh(row(i % 2 === 0), m); t.position.set(0, 0.62 + 0.55 * Math.sin((i / 9) * Math.PI), 10.6 - i * 1.5); t.castShadow = true; t.receiveShadow = true; root.add(t); return t; });
+  const stone = (p: THREE.Vector3) => mixed(0x9c9282, 0xd4c7a6, 0.5 + 0.5 * Math.sin(p.y * 5));
+  root.add(instanced(pieceGeometry("pawn", stone, 0xffc34d), paint({}, { rim: 0.4 }), [[-2.9, 12], [2.9, 12], [-2.9, -4.4], [2.9, -4.4]].map(([x, z]) => ({ x: x!, y: 0.55, z: z!, s: 1.05 }))));
+  return tiles;
+}
+
+function gates(root: THREE.Group, g: Ground): Forest["doors"] {
+  const r = rng(64), rootDoor = new THREE.Group(), castle = new THREE.Group();
+  // Rotporten: tykke, flettede røtter med et glødende stjernelås i midten.
+  const parts: THREE.BufferGeometry[] = [], y0 = 2.3, bark = (p: THREE.Vector3) => mixed(0x5b3d2e, 0xa37348, 0.5 + 0.5 * Math.sin(p.x * 5 + p.y * 3));
+  for (let i = 0; i < 9; i++) { const x = -3.6 + i * 0.9; parts.push(tint(branch([[x, -1, 0.1, 0.42], [x + Math.sin(i * 2) * 0.7, 1.6, 0.35 * Math.sin(i), 0.36], [x - Math.sin(i * 1.4) * 0.9, 3.4, -0.3 * Math.cos(i), 0.33], [x + r.range(-0.7, 0.7), 5.4 + r() * 0.8, 0.1, 0.16]], 7), bark, 0)); }
+  for (let i = 0; i < 4; i++) parts.push(tint(branch([[-4, 0.8 + i * 1.2, 0.35, 0.26], [-1.4, 1.4 + i * 1.1 + Math.sin(i) * 0.5, 0.55, 0.3], [1.6, 0.9 + i * 1.25, 0.5, 0.3], [4, 1.3 + i * 1.1, 0.3, 0.24]], 6), bark, 0));
+  parts.push(...star(0.95, 0.24).map((s) => s.translate(0, 2.7, 0.95)));
+  const door = new THREE.Mesh(merge(parts), paint({}, { glow: true })); door.castShadow = true; rootDoor.add(door); rootDoor.position.set(RAMP.x, y0, -20.5); root.add(rootDoor);
+  const posts = merge([-1, 1].flatMap((s) => [tint(branch([[s * 4.6, -1.5, 0, 1.2], [s * 4.4, 2.4, 0.1, 0.95], [s * 3.6, 5.6, 0, 0.75], [s * 1.6, 7.3, 0, 0.6], [0, 7.7, 0, 0.55]], 9), bark), tint(at(lump(r, 1, 0.3), s * 3.4, 6.5, 0.2, 0, 0, 0, [1.7, 1, 1.4]), 0x5fae45)]));
+  const P = new THREE.Mesh(posts, paint({}, { rim: 0.4 })); P.position.set(RAMP.x, y0, -20.5); P.castShadow = true; P.receiveShadow = true; root.add(P);
+
+  // Borgporten: to tårn, bue og et fallgitter.
+  const wall = (p: THREE.Vector3) => { const row = Math.floor(p.y / 0.55), k = Math.sin(row * 12.9 + Math.floor((Math.atan2(p.x, p.z) * 4) + row * 0.5) * 78.2) * 0.5 + 0.5; return mixed(0xb3a68e, 0xded0ae, k); };
+  const t: THREE.BufferGeometry[] = [], gy = LEVELS.cliff;
+  for (const s of [-1, 1]) {
+    t.push(tint(new THREE.CylinderGeometry(1.45, 1.7, 9, 14, 10).translate(s * 4.9, gy + 4, -50.5), wall), tint(new THREE.CylinderGeometry(1.85, 1.5, 0.6, 14).translate(s * 4.9, gy + 8.5, -50.5), 0xe8d9b4));
+    for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283; t.push(tint(at(new THREE.BoxGeometry(0.62, 0.75, 0.42), s * 4.9 + Math.sin(a) * 1.6, gy + 9.1, -50.5 + Math.cos(a) * 1.6, 0, a, 0), 0xd4c5a0)); }
+    t.push(tint(at(new THREE.ConeGeometry(1.75, 3.1, 14), s * 4.9, gy + 10.9, -50.5), (p) => mixed(0xa4342f, 0xe0604a, (p.y - gy - 9) / 4)), tint(at(new THREE.SphereGeometry(0.2, 10, 8), s * 4.9, gy + 12.6, -50.5), 0xffc34d));
+  }
+  t.push(tint(at(new THREE.BoxGeometry(7.4, 1.5, 1.3), 0, gy + 7.3, -50.5), wall)); for (let i = 0; i < 6; i++) t.push(tint(at(new THREE.BoxGeometry(0.7, 0.7, 1.3), -3.1 + i * 1.24, gy + 8.35, -50.5), 0xd4c5a0));
+  const T = new THREE.Mesh(merge(t), paint({ flatShading: true }, { rim: 0.4 })); T.castShadow = true; T.receiveShadow = true; root.add(T);
+  const bars: THREE.BufferGeometry[] = []; for (let i = 0; i < 8; i++) bars.push(tint(at(new THREE.BoxGeometry(0.26, 6.8, 0.26), -2.95 + i * 0.84, 3.2, 0), 0x4a3b34, 0)); for (let i = 0; i < 4; i++) bars.push(tint(at(new THREE.BoxGeometry(6.6, 0.24, 0.36), 0, 0.9 + i * 1.6, 0), 0x5f4a3c, 0)); bars.push(...star(1, 0.26).map((s) => s.translate(0, 3.1, 0.4)));
+  const C = new THREE.Mesh(merge(bars), paint({}, { glow: true })); C.castShadow = true; castle.add(C); castle.position.set(0, gy, -50.5); root.add(castle);
+  // Steintrappa bak porten, og to springere som vokter den.
+  const steps: THREE.BufferGeometry[] = [], n = 16; for (let i = 0; i < n; i++) { const f = (i + 0.5) / n, z = STAIRS.from + (STAIRS.to - STAIRS.from) * f, y = LEVELS.cliff + (LEVELS.top - LEVELS.cliff) * f; if (z > -51.4) continue; steps.push(tint(slab(6.3 + (i % 2) * 0.2, 0.42, 0.86, 0.06).translate(0, y - 0.17, z), () => mixed(0xb8ab90, 0xe3d6b4, (i * 37 % 10) / 10))); }
+  const S = new THREE.Mesh(merge(steps), paint({ flatShading: true }, { rim: 0.3 })); S.receiveShadow = true; S.castShadow = true; root.add(S);
+  const stone = (p: THREE.Vector3) => mixed(0x9a917f, 0xe0d4b6, 0.35 + 0.4 * Math.sin(p.y * 4) + p.y * 0.08);
+  root.add(instanced(knightGeometry(stone, 0xb9ac8f), paint({}, { rim: 0.5 }), [{ x: -5.6, y: g.terrain(-5.6, -46.6), z: -46.6, s: 1.35, ry: 0.35 }, { x: 5.6, y: g.terrain(5.6, -46.6), z: -46.6, s: 1.35, ry: -0.35 }]));
+  return { root: rootDoor, castle };
+}
+/** Tykk, glødende femkantstjerne som vender mot +z. */
+export function star(size: number, depth: number, color: Tint = 0xffd24a, glow = 1.1): THREE.BufferGeometry[] {
+  const s = new THREE.Shape(); for (let i = 0; i < 10; i++) { const a = (i / 10) * 6.283, k = i % 2 ? size * 0.52 : size; s[i ? "lineTo" : "moveTo"](Math.sin(a) * k, Math.cos(a) * k); } s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelThickness: size * 0.12, bevelSize: size * 0.1, bevelSegments: 2 }); g.translate(0, 0, -depth / 2);
+  return [tint(g, color, glow)];
+}
+
+function ruin(root: THREE.Group): THREE.Group {
+  const r = rng(1500), Y = LEVELS.top, stone = (p: THREE.Vector3) => mixed(0xa89c86, 0xe2d5b5, 0.5 + 0.5 * Math.sin(p.x * 1.7 + p.z * 1.3) * Math.cos(p.y * 2.1)), parts: THREE.BufferGeometry[] = [];
+  // Arenaen: et sjakkbrett i stein, slitt i kantene.
+  const tiles: Parameters<typeof instanced>[2] = [];
+  for (let i = -5; i < 5; i++) for (let j = -5; j < 5; j++) { const x = (i + 0.5) * 1.8, z = (j + 0.5) * 1.8, d = Math.hypot(x, z); if (d > ARENA.r - 0.1) continue; tiles.push({ x: ARENA.x + x, y: Y - 0.13 - (d > 7.6 ? r() * 0.1 : 0), z: ARENA.z + z, ry: d > 7.6 ? r.range(-0.08, 0.08) : 0, c: (i + j) % 2 ? 0x4c5f86 : 0xf0e2bd }); }
+  root.add(instanced(tint(slab(1.74, 0.34, 1.74, 0.07), 0xffffff), paint({}, { rim: 0.25 }), tiles));
+  parts.push(tint(at(new THREE.TorusGeometry(ARENA.r + 0.35, 0.3, 6, 44), ARENA.x, Y + 0.02, ARENA.z, Math.PI / 2), stone));
+  for (let i = 0; i < 8; i++) {
+    const a = ((i + 0.5) / 8) * 6.283; if (Math.cos(a) > 0.85) continue;
+    const x = ARENA.x + Math.sin(a) * (ARENA.r + 1.6), z = ARENA.z + Math.cos(a) * (ARENA.r + 1.6), h = 3.4 + (i % 3) * 0.9;
+    parts.push(tint(new THREE.CylinderGeometry(0.62, 0.72, h, 10, 5).translate(x, Y + h / 2, z), stone), tint(new THREE.CylinderGeometry(0.95, 0.9, 0.35, 10).translate(x, Y + 0.15, z), 0xd9ccaa), tint(new THREE.CylinderGeometry(0.92, 0.66, 0.4, 10).translate(x, Y + h + 0.1, z), 0xe8dab6));
+    if (i % 3) parts.push(tint(at(lump(r, 1, 0.3), x, Y + h + 0.5, z, 0, 0, 0, [0.9, 0.45, 0.9]), 0x74b84a));
+  }
+  // Murrester bak tronen.
+  for (const [x, z, w, h, ry] of [[-9.5, -79, 6, 5, 0.35], [9.5, -79, 6, 6.4, -0.35], [-15, -73, 5, 3.4, 1.1], [15.5, -71, 5, 4.2, -1.2]] as const) { const cols = Math.ceil(w / 1.1), rows = Math.ceil(h / 0.7); for (let i = 0; i < cols; i++) for (let j = 0; j < rows - Math.floor(r() * 3 + Math.abs(i - cols / 2) * 0.9); j++) { const u = (i - cols / 2 + 0.5 + (j % 2) * 0.5) * 1.1; parts.push(tint(slab(1.04, 0.66, 0.95, 0.07).applyMatrix4(new THREE.Matrix4().makeRotationY(ry)).translate(x + Math.cos(ry) * u, Y + 0.33 + j * 0.69, z - Math.sin(ry) * u), () => mixed(0xa89c86, 0xe2d5b5, r()))); } }
+  // Tronen.
+  parts.push(tint(slab(4.6, 1.1, 2.4, 0.1).translate(0, Y + 0.55, -76.4), stone), tint(slab(3.4, 0.5, 1.6, 0.1).translate(0, Y + 1.3, -76.9), 0xe8dab6), tint(slab(3, 3.6, 0.5, 0.12).translate(0, Y + 3, -77.6), stone));
+  for (const s of [-1, 1]) parts.push(tint(slab(0.5, 1, 1.6, 0.08).translate(s * 1.6, Y + 1.9, -76.9), 0xe8dab6));
+  const M = new THREE.Mesh(merge(parts), paint({ flatShading: true }, { rim: 0.35 })); M.castShadow = true; M.receiveShadow = true; root.add(M);
+  // Kjempesoppene bak ruinen: landemerket man ser fra den første bakken.
+  const king = new THREE.Group(), km = paint({}, { glow: true, rim: 0.6 });
+  for (const [x, z, R, h, c] of [[0, -84, 9.5, 21, "red"], [-13, -82, 5, 12.5, "gold"], [12.5, -83, 6, 14.5, "violet"], [-21, -79, 3.4, 8, "red"], [21.5, -80, 3.6, 9, "blue"]] as const) { const m = new THREE.Mesh(mushroom(r, { r: R, stem: R * 0.24, color: c, tall: h + 3 }, 17), km); m.position.set(x, Y + h, z); m.rotation.z = x * -0.006; m.castShadow = true; m.receiveShadow = true; king.add(m); }
+  root.add(king);
+  return king;
+}
+
+function board(root: THREE.Group): THREE.InstancedMesh {
+  const list: Parameters<typeof instanced>[2] = [], s = BOARD.tile, half = (SIZE * s) / 2;
+  for (let row = 0; row < SIZE; row++) for (let col = 0; col < SIZE; col++) list.push({ x: BOARD.x - half + (col + 0.5) * s, y: BOARD.y - 0.16, z: BOARD.z - half + (row + 0.5) * s, c: (row + col) % 2 ? 0x3f6a8f : 0xf6e7c4 });
+  const tiles = instanced(tint(slab(s - 0.08, 0.34, s - 0.08, 0.08), 0xffffff), paint({}, { rim: 0.3 }), list); tiles.instanceColor!.setUsage(THREE.DynamicDrawUsage); root.add(tiles);
+  const frame: THREE.BufferGeometry[] = []; for (const k of [-1, 1]) frame.push(tint(slab(half * 2 + 1.1, 0.5, 0.5, 0.1).translate(BOARD.x, BOARD.y - 0.2, BOARD.z + k * (half + 0.28)), 0x9a7348), tint(slab(0.5, 0.5, half * 2 + 0.1, 0.1).translate(BOARD.x + k * (half + 0.28), BOARD.y - 0.2, BOARD.z), 0x9a7348));
+  const F = new THREE.Mesh(merge(frame), paint({}, { rim: 0.4 })); F.castShadow = true; F.receiveShadow = true; root.add(F);
+  return tiles;
+}
+
+export function buildForest(g: Ground, detail: number): Forest {
+  const root = new THREE.Group(), r = rng(606), caps = new Map<string, Cap>(), capPaint = paint({}, { glow: true, rim: 0.55 });
+  trees(root, g, detail); boulders(root, g); flowers(root, g, detail);
+  const lamps = props(root, g);
+  for (const m of MUSHROOMS) {
+    const mesh = new THREE.Mesh(mushroom(r, { ...m, tall: m.top - g.terrain(m.x, m.z) + 0.4 }), capPaint), group = new THREE.Group();
+    mesh.castShadow = true; mesh.receiveShadow = true; group.position.set(m.x, m.top, m.z); group.rotation.y = r() * 6; group.add(mesh); root.add(group); caps.set(m.id, { def: m, group, squash: 0, grow: 1 });
+  }
+  const B = bridge(root), doors = gates(root, g), tiles = board(root), king = ruin(root);
+  // Øya med en liten palmebusk av bregner, og vannliljene.
+  const isle = new THREE.Mesh(merge([tint(at(lump(r, 2, 0.18), 27.5, -1.15, 4.4, 0, 0, 0, [2.85, 1.5, 2.85]), (p) => (p.y > 0 ? mixed(0x7cc04a, 0xa6d957, r()) : mixed(0xe2cf98, 0xa89572, -p.y)))]), paint({}, { rim: 0.4 })); isle.receiveShadow = true; isle.castShadow = true; root.add(isle);
+  const pad = () => { const s = new THREE.Shape(); s.moveTo(0, 0); s.absarc(0, 0, 1.35, 0.25, 6.03, false); s.closePath(); const q = new THREE.ExtrudeGeometry(s, { depth: 0.06, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.06, bevelSegments: 1, curveSegments: 22 }); q.rotateX(-Math.PI / 2); return merge([tint(q, (p) => mixed(0x4fb85a, 0xa4e06a, Math.hypot(p.x, p.z) / 1.4), 0), ...Array.from({ length: 7 }, (_, i) => { const e = new THREE.SphereGeometry(0.2, 7, 5); e.scale(0.55, 0.45, 1.4); e.translate(0, 0.02, 0.2); e.rotateX(-0.55); e.rotateY((i / 7) * 6.283); return tint(e.translate(0.75, 0.16, 0.5), 0xffb3d1, 0.25); })]); };
+  const padPaint = paint({}, { glow: true, rim: 0.5 }), lilies = ["lily1", "lily2"].map((id) => { const mesh = new THREE.Mesh(pad(), padPaint); mesh.receiveShadow = true; mesh.castShadow = true; root.add(mesh); return { id, mesh }; });
+  const still: Parameters<typeof instanced>[2] = []; for (const p of [POND, POOL]) for (let i = 0; i < 6; i++) { const a = r() * 6.283, d = r.range(1.4, p.r - 0.7); still.push({ x: p.x + Math.sin(a) * d, y: p.level + 0.01, z: p.z + Math.cos(a) * d, ry: r() * 6, s: r.range(0.28, 0.5) }); } root.add(instanced(pad(), padPaint, still, false));
+  // Hella fossen renner over.
+  const shelf = new THREE.Mesh(merge([tint(at(lump(r, 2, 0.22), FALL.x, LEVELS.cliff - 1.15, -35.1, 0, 0, 0, [3.7, 0.95, 3.3]), (p) => mixed(0x8d8478, 0xcabb98, 0.5 + 0.5 * Math.sin(p.x * 3 + p.z * 2)))]), paint({ flatShading: true }, { rim: 0.3 })); shelf.castShadow = true; shelf.receiveShadow = true; root.add(shelf);
+  // Lykta som starter lysløypa.
+  const lantern = new THREE.Mesh(merge([tint(new THREE.CylinderGeometry(0.55, 0.7, 0.5, 8).translate(0, 0.25, 0), 0xb9ac8f, 0), tint(new THREE.CylinderGeometry(0.16, 0.22, 0.9, 7).translate(0, 0.9, 0), 0x8d8478, 0), tint(at(new THREE.OctahedronGeometry(0.42, 0), 0, 1.75, 0), 0x7df7ff, 1.3), tint(at(new THREE.TorusGeometry(0.58, 0.06, 6, 20), 0, 1.75, 0), 0xffc34d, 0.3)]), paint({}, { glow: true })); lantern.position.set(LANTERN.x, g.terrain(LANTERN.x, LANTERN.z), LANTERN.z); lantern.castShadow = true; root.add(lantern);
+  return { root, caps, bridge: B, doors, lilies, tiles, lamps, lantern, king };
+}

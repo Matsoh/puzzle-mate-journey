@@ -1,14 +1,15 @@
 // UTVIKLERVERKTØY – appen importerer aldri denne fila. Den brukes av scripts/monsters.ts (og testene)
 // til å bake en glTF-modell med skjelett om til det lille GMON-formatet i monster-mesh.ts:
-//   · skjelettet regnes ut her, én gang, for noen få tidspunkt i en animasjon ("bilder")
+//   · skjelettet regnes ut her, én gang, for jevne tidspunkt i hver animasjon ("bilder") og lagres som leddmatriser
 //   · fargen hentes fra modellens fargekart og legges i hvert hjørne
-// Dermed trenger 3D-fila verken skjelett, teksturer eller en glTF-leser.
+// Dermed trenger verden verken teksturer, et skjelett-tre eller en glTF-leser.
 
 import type { MonsterClip, MonsterSource } from "./monster-mesh";
 
 export type Atlas = { width: number; height: number; channels: number; data: Uint8Array };
-export type BakeClip = { name: string; animation: string | null; frames: number };
-export type BakeInfo = { verts: number; tris: number; min: number[]; max: number[]; animations: string[]; clips: MonsterClip[] };
+/** `once`: klippet spilles én gang og stopper i siste bilde (hopp, treff) i stedet for å gå i ring. */
+export type BakeClip = { name: string; animation: string | null; frames: number; once?: boolean };
+export type BakeInfo = { verts: number; tris: number; joints: number; min: number[]; max: number[]; animations: string[]; clips: MonsterClip[] };
 
 type Accessor = { bufferView?: number; byteOffset?: number; componentType: number; count: number; type: string; normalized?: boolean; sparse?: unknown };
 type BufferView = { buffer: number; byteOffset?: number; byteLength: number; byteStride?: number };
@@ -158,21 +159,24 @@ function worldMatrices(g: Gltf, pose: Pose | null): Mat[] {
 const toLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const toSrgb = (c: number) => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
 
-type Part = { node: number; skin: number | null; pos: Float64Array; nrm: Float64Array; joints: Float64Array | null; weights: Float64Array | null; count: number; base: number };
+type Part = { node: number; skin: number | null; count: number; base: number };
 
 /**
  * Baker modellen: alle trekantnett i scenen slås sammen, hvert hjørne får fargen sin, og hvert klipp blir
- * `frames` positurer jevnt fordelt over animasjonen (den siste glir tilbake til den første, så klippet går i ring).
- * Laveste punkt i alle bilder legges på y = 0, så figuren står på bakken.
+ * leddmatriser med jevne mellomrom. Er flere nett festet til hvert sitt skjelett, får de hver sine ledd.
+ * Laveste punkt i det første klippet legges på y = 0, så figuren står på bakken.
  */
 export function bakeGltf(gltf: unknown, buffers: Uint8Array[], atlasOf: (image: number) => Atlas | null, wanted: BakeClip[]): { source: MonsterSource; info: BakeInfo } {
   const g = gltf as Gltf;
   if (!g || !Array.isArray(g.nodes) || !Array.isArray(g.meshes) || !Array.isArray(g.accessors)) throw new Error("glTF: dette ser ikke ut som en glTF-fil");
-  const parts: Part[] = [];
-  const rgb: number[] = [];
-  const index: number[] = [];
+  if (!wanted.length) throw new Error("glTF: ingen klipp valgt");
+  const rgba: number[] = [], index: number[] = [], position: number[] = [], normal: number[] = [], skinIndex: number[] = [], skinWeight: number[] = [];
   let total = 0;
   const reached = worldMatrices(g, null);
+  // Alle ledd figuren trenger: hvert skjelett sine, og ett for hver node uten skjelett.
+  const slots: { key: string; at: (world: Mat[]) => Mat }[] = [];
+  const slotOf = (key: string, at: (world: Mat[]) => Mat) => { let i = slots.findIndex((s) => s.key === key); if (i < 0) { i = slots.length; slots.push({ key, at }); } return i; };
+  const inverseBind = (g.skins ?? []).map((s) => (s.inverseBindMatrices !== undefined ? readAccessor(g, buffers, s.inverseBindMatrices).data : null));
   g.nodes.forEach((n, ni) => {
     if (n.mesh === undefined || !reached[ni]) return;
     for (const p of need(g.meshes[n.mesh], "mesh").primitives) {
@@ -180,12 +184,22 @@ export function bakeGltf(gltf: unknown, buffers: Uint8Array[], atlasOf: (image: 
       const pos = readAccessor(g, buffers, need(p.attributes["POSITION"], "POSITION"));
       const nrm = readAccessor(g, buffers, need(p.attributes["NORMAL"], "NORMAL"));
       const skinned = n.skin !== undefined && p.attributes["JOINTS_0"] !== undefined && p.attributes["WEIGHTS_0"] !== undefined;
-      const part: Part = {
-        node: ni, skin: skinned ? n.skin! : null, pos: pos.data, nrm: nrm.data, count: pos.count, base: total,
-        joints: skinned ? readAccessor(g, buffers, p.attributes["JOINTS_0"]!).data : null,
-        weights: skinned ? readAccessor(g, buffers, p.attributes["WEIGHTS_0"]!).data : null,
-      };
-      parts.push(part);
+      const joints = skinned ? readAccessor(g, buffers, p.attributes["JOINTS_0"]!).data : null;
+      const weights = skinned ? readAccessor(g, buffers, p.attributes["WEIGHTS_0"]!).data : null;
+      const part: Part = { node: ni, skin: skinned ? n.skin! : null, count: pos.count, base: total };
+      for (const v of pos.data) position.push(v);
+      for (const v of nrm.data) normal.push(v);
+      for (let v = 0; v < pos.count; v++) for (let k = 0; k < 4; k++) {
+        const w = weights ? weights[v * 4 + k]! : k ? 0 : 1;
+        let slot = 0;
+        if (w > 0) {
+          if (part.skin !== null && joints) {
+            const j = joints[v * 4 + k]!, si = part.skin, skin = need(g.skins?.[si], "skin"), node = need(skin.joints[j], "ledd i skinn");
+            slot = slotOf(`s${si}:${j}`, (world) => { const ibm = inverseBind[si]; const m = need(world[node], "ledd"); return ibm ? mul(m, ibm.subarray(j * 16, j * 16 + 16) as Mat) : m; });
+          } else slot = slotOf(`n${ni}`, (world) => need(world[ni], "node"));
+        }
+        skinIndex.push(slot); skinWeight.push(w);
+      }
       // Farge: fargekartet der hjørnets UV peker (nærmeste piksel – kartet har flate felt), ganget med materialets farge.
       const pbr = p.material !== undefined ? g.materials?.[p.material]?.pbrMetallicRoughness : undefined;
       const factor = pbr?.baseColorFactor ?? [1, 1, 1, 1];
@@ -204,8 +218,9 @@ export function bakeGltf(gltf: unknown, buffers: Uint8Array[], atlasOf: (image: 
         }
         for (let k = 0; k < 3; k++) {
           const lin = c[k]! * factor[k]! * (tint ? tint.data[v * tint.size + k]! : 1);
-          rgb.push(Math.round(Math.max(0, Math.min(1, toSrgb(lin))) * 255));
+          rgba.push(Math.round(Math.max(0, Math.min(1, toSrgb(lin))) * 255));
         }
+        rgba.push(0);
       }
       if (p.indices !== undefined) { const ix = readAccessor(g, buffers, p.indices).data; for (const k of ix) index.push(total + k); }
       else for (let k = 0; k < pos.count; k++) index.push(total + k);
@@ -215,70 +230,47 @@ export function bakeGltf(gltf: unknown, buffers: Uint8Array[], atlasOf: (image: 
   if (!total) throw new Error("glTF: fant ingen trekantnett");
   if (index.length % 3) throw new Error("glTF: indeksene går ikke opp i trekanter");
 
-  const inverseBind = (g.skins ?? []).map((s) => (s.inverseBindMatrices !== undefined ? readAccessor(g, buffers, s.inverseBindMatrices).data : null));
-  const frameAt = (pose: Pose | null) => {
+  // 3×4, radvis (glTF er kolonnevis).
+  const frameAt = (pose: Pose | null): Float64Array => {
     const world = worldMatrices(g, pose);
-    const pos = new Float64Array(total * 3), nrm = new Float64Array(total * 3);
-    for (const part of parts) {
-      let bones: Mat[] | null = null;
-      if (part.skin !== null) {
-        const skin = need(g.skins?.[part.skin], "skin");
-        const ibm = inverseBind[part.skin];
-        bones = skin.joints.map((j, k) => (ibm ? mul(need(world[j], "ledd"), ibm.subarray(k * 16, k * 16 + 16) as Mat) : need(world[j], "ledd")));
-      }
-      const own = need(world[part.node], "node");
-      const m = new Float64Array(16);
-      for (let v = 0; v < part.count; v++) {
-        let use: Mat = own;
-        if (bones && part.joints && part.weights) {
-          m.fill(0);
-          let sum = 0;
-          for (let k = 0; k < 4; k++) {
-            const w = part.weights[v * 4 + k]!;
-            if (!w) continue;
-            const b = need(bones[part.joints[v * 4 + k]!], "ledd i skinn");
-            for (let e = 0; e < 16; e++) m[e] = m[e]! + b[e]! * w;
-            sum += w;
-          }
-          if (sum > 0) { if (Math.abs(sum - 1) > 1e-4) for (let e = 0; e < 16; e++) m[e] = m[e]! / sum; use = m; }
-        }
-        const x = part.pos[v * 3]!, y = part.pos[v * 3 + 1]!, z = part.pos[v * 3 + 2]!;
-        const o = (part.base + v) * 3;
-        pos[o] = use[0]! * x + use[4]! * y + use[8]! * z + use[12]!;
-        pos[o + 1] = use[1]! * x + use[5]! * y + use[9]! * z + use[13]!;
-        pos[o + 2] = use[2]! * x + use[6]! * y + use[10]! * z + use[14]!;
-        const a = part.nrm[v * 3]!, b = part.nrm[v * 3 + 1]!, c = part.nrm[v * 3 + 2]!;
-        const nx = use[0]! * a + use[4]! * b + use[8]! * c, ny = use[1]! * a + use[5]! * b + use[9]! * c, nz = use[2]! * a + use[6]! * b + use[10]! * c;
-        const len = Math.hypot(nx, ny, nz) || 1;
-        nrm[o] = nx / len; nrm[o + 1] = ny / len; nrm[o + 2] = nz / len;
-      }
-    }
-    return { pos, nrm };
+    const out = new Float64Array(slots.length * 12);
+    slots.forEach((s, i) => { const m = s.at(world); for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) out[i * 12 + r * 4 + c] = m[c * 4 + r]!; });
+    return out;
   };
-
-  const frames: { pos: Float64Array; nrm: Float64Array }[] = [];
+  const frames: Float64Array[] = [];
   const clips: MonsterClip[] = [];
   for (const w of wanted) {
     const first = frames.length;
     if (w.animation === null) { frames.push(frameAt(null)); clips.push({ name: w.name, first, frames: 1, seconds: 0 }); continue; }
     const seconds = animationSeconds(g, buffers, w.animation);
     const n = Math.max(1, Math.floor(w.frames));
-    for (let i = 0; i < n; i++) frames.push(frameAt(samplePose(g, buffers, w.animation, (seconds * i) / n)));
+    const steps = w.once ? Math.max(1, n - 1) : n;
+    for (let i = 0; i < n; i++) frames.push(frameAt(samplePose(g, buffers, w.animation, (seconds * i) / steps)));
     clips.push({ name: w.name, first, frames: n, seconds: n > 1 ? seconds : 0 });
   }
-  if (!frames.length) throw new Error("glTF: ingen klipp valgt");
-
-  let floor = Infinity;
-  for (const f of frames) for (let i = 1; i < f.pos.length; i += 3) floor = Math.min(floor, f.pos[i]!);
-  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
-  for (const f of frames) for (let i = 0; i < f.pos.length; i++) {
-    if (i % 3 === 1) f.pos[i] = f.pos[i]! - floor;
-    min[i % 3] = Math.min(min[i % 3]!, f.pos[i]!);
-    max[i % 3] = Math.max(max[i % 3]!, f.pos[i]!);
+  // Grensene slik figuren står i det første klippet.
+  const min: [number, number, number] = [Infinity, Infinity, Infinity], max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  for (let f = 0; f < clips[0]!.frames; f++) {
+    const m = frames[f]!;
+    for (let v = 0; v < total; v++) for (let r = 0; r < 3; r++) {
+      let s = 0, sum = 0;
+      for (let k = 0; k < 4; k++) {
+        const w = skinWeight[v * 4 + k]!;
+        if (!w) continue;
+        const o = skinIndex[v * 4 + k]! * 12 + r * 4;
+        s += w * (m[o]! * position[v * 3]! + m[o + 1]! * position[v * 3 + 1]! + m[o + 2]! * position[v * 3 + 2]! + m[o + 3]!);
+        sum += w;
+      }
+      s /= sum || 1;
+      min[r] = Math.min(min[r]!, s); max[r] = Math.max(max[r]!, s);
+    }
   }
+  const floor = min[1];
+  for (const f of frames) for (let j = 0; j < slots.length; j++) f[j * 12 + 7] = f[j * 12 + 7]! - floor;
+  min[1] = 0; max[1] -= floor;
   return {
-    source: { rgb, frames, index, clips },
-    info: { verts: total, tris: index.length / 3, min, max, animations: (g.animations ?? []).map((a) => a.name ?? ""), clips },
+    source: { rgba, position, normal, skinIndex, skinWeight, joints: slots.length, frames, index, clips, min, max },
+    info: { verts: total, tris: index.length / 3, joints: slots.length, min: [...min], max: [...max], animations: (g.animations ?? []).map((a) => a.name ?? ""), clips },
   };
 }
 

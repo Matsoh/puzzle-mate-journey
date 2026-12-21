@@ -4,6 +4,7 @@ import {
   ADVENTURE_GOAL, ADVENTURE_START, OPEN_AHEAD, PUZZLE_PASS, PUZZLE_SET, REMATCHES_PAID_PER_DAY, REMATCH_COINS, SOFT_GAP, WORLDS,
   adventureOf, adventureOpponent, adventureView, bossAwake, ceilingOf, coinsToNext, eloOf, emptyAdventure, gameResult, isAdventureOpponent,
   playElo, puzzleResult, puzzleSet, stationOf, stationState, withChessCoins, type AdventureState,
+  OUTFITS, TREASURE, canWear, findsIn, withFind, withWear,
 } from "./adventure";
 import { MONSTERS } from "./monsters";
 import { getPuzzle } from "./puzzles";
@@ -207,5 +208,28 @@ describe("what the world shows", () => {
     expect(after).toMatchObject({ world: 2, name: "Bindingselva", elo: 1595, next: expect.stringContaining("åpner snart") });
     expect(after.scenes["forest"]!.every((s) => s.state !== "locked")).toBe(true);
     expect(adventureView(me({ world: 7 }), 2000)).toMatchObject({ elo: 2000, bossAwake: false });
+  });
+});
+
+describe("treasures in the forest: outfits, never coins or Elo", () => {
+  const found = (n: number) => { let p = me({ coins: 40, cleared: { "w1:nubb": 1 } }, 90); for (let i = 0; i < n; i++) p = withFind(p, `w1:bell:${i}`); return p; };
+  it("counts each bell and golden knight once, and ignores anything that is not in the level", () => {
+    let p = found(3); p = withFind(p, "w1:bell:1"); p = withFind(p, "w1:gold:giant"); p = withFind(p, "w1:gold:giant");
+    for (const bad of ["w1:bell:40", "w1:bell:-1", "w1:bell:1.5", "w1:gold:moon", "w9:bell:1", "__proto__", "w1:nubb", ""]) expect(withFind(p, bad), bad).toBe(p);
+    const f = findsIn(p.adventure, 1);
+    expect([...f.bells].sort()).toEqual([0, 1, 2]); expect([...f.gold]).toEqual(["giant"]);
+  });
+  it("never moves the coins or the Elo", () => {
+    const p = found(TREASURE[1]!.bells);
+    expect(p.coins).toBe(90); expect(p.adventure.coins).toBe(40); expect(eloOf(p.adventure)).toBe(1500); expect(p.adventure.cleared).toEqual({ "w1:nubb": 1 });
+  });
+  it("lets him wear an outfit only when he has found enough, and take it off again", () => {
+    const hat = OUTFITS.find((o) => o.id === "hat")!, few = found(hat.bells - 1), enough = found(hat.bells);
+    expect(canWear(few.adventure, "hat")).toBe(false); expect(withWear(few, "hat").adventure.wear ?? null).toBeNull();
+    const on = withWear(enough, "hat"); expect(on.adventure.wear).toBe("hat"); expect(withWear(on, "leaf").adventure.wear).toBe("hat"); expect(withWear(on, null).adventure.wear ?? null).toBeNull();
+  });
+  it("throws away a broken or invented save", () => {
+    const a = adventureOf({ adventure: { ...emptyAdventure(), finds: { "w1:bell:2": 1, "w1:bell:99": 1, "w1:gold:x": 1 }, wear: "crown" } as unknown as AdventureState });
+    expect(Object.keys(a.finds ?? {})).toEqual(["w1:bell:2"]); expect(a.wear ?? null).toBeNull();
   });
 });

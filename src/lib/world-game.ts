@@ -87,6 +87,8 @@ export type SheetKind = "encounter" | "shadow" | "inbox" | "settings" | "chest" 
 export type Action =
   | { type: "go"; to: GamePath; boss?: string }
   | { type: "sheet"; sheet: SheetKind; arg?: string }
+  /** Through the gate: the adventure forest, or back to the village. */
+  | { type: "place"; place: "forest" | "village" }
   | { type: "none" };
 
 /** The same facts the school, the cinema and the ladder use, for the level model. */
@@ -259,6 +261,7 @@ export function actionOf(id: string, i: GameInput): Action {
   if (kind === "friend") return i.pals.includes(arg) ? { type: "sheet", sheet: "friend", arg } : { type: "none" };
   if (kind === "quest") { const q = dailyQuests(i.p, i.day).find((x) => x.id === arg); return q ? { type: "go", to: q.to } : { type: "none" }; }
   if (id === "gate") return { type: "go", to: ROUTES.school };
+  if (id === "place:forest" || id === "place:village") return { type: "place", place: id === "place:forest" ? "forest" : "village" };
   // A creature or a puzzle keeper in the adventure: only the ones that are open or already beaten.
   if (id.startsWith(ADV_PREFIX)) { const sid = id.slice(ADV_PREFIX.length); return stationOf(sid) && stationState(adventureOf(i.p), sid) !== "locked" ? { type: "sheet", sheet: "adventure", arg: sid } : { type: "none" }; }
   if (id === "chest") return chestOpened(i.p, i.day) ? { type: "none" } : { type: "sheet", sheet: "chest" };

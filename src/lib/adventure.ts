@@ -112,8 +112,23 @@ export type AdventureState = {
   cleared: Record<string, number>;
   /** Paid rematches today. */
   day?: { day: string; rematches: number };
+  /** Treasures found while exploring (`w1:bell:3`, `w1:gold:giant`) → 1. They give outfits, never coins or Elo. */
+  finds?: Record<string, number>;
+  /** The outfit he wears in the adventure. */
+  wear?: OutfitId | null;
 };
 export const emptyAdventure = (): AdventureState => ({ v: 1, world: 1, coins: 0, cleared: {} });
+
+/** What can be found in each world. The places are in the level file (src/adventure/gaffelskogen.ts). */
+export const TREASURE: Record<number, { bells: number; gold: readonly string[] }> = { 1: { bells: 40, gold: ["giant", "fall", "island", "board", "lights"] } };
+export type OutfitId = "hat" | "leaf";
+/** Bluebells are the forest's own currency: exploring pays in looks. Coins and Elo are for the board only. */
+export const OUTFITS: { id: OutfitId; name: string; bells: number }[] = [{ id: "hat", name: "Sopphatten", bells: 20 }, { id: "leaf", name: "Bladkappen", bells: 40 }];
+const isFind = (id: string): boolean => {
+  const m = /^w([1-6]):(bell|gold):([a-z]{1,12}|\d{1,3})$/.exec(id), t = m ? TREASURE[Number(m[1])] : undefined;
+  if (!m || !t) return false;
+  return m[2] === "bell" ? /^\d+$/.test(m[3]!) && String(Number(m[3])) === m[3] && Number(m[3]) < t.bells : t.gold.includes(m[3]!);
+};
 
 type Holder = { coins: number; adventure?: AdventureState | undefined };
 
@@ -126,7 +141,30 @@ export function adventureOf(p: { adventure?: AdventureState | undefined }): Adve
   const cleared: Record<string, number> = {};
   if (a.cleared && typeof a.cleared === "object") for (const [k, v] of Object.entries(a.cleared)) if (stationOf(k) && Number.isInteger(v) && v > 0) cleared[k] = v;
   const day = a.day && typeof a.day.day === "string" && Number.isInteger(a.day.rematches) && a.day.rematches >= 0 ? { day: a.day.day, rematches: a.day.rematches } : undefined;
-  return { v: 1, world, coins, cleared, ...(day ? { day } : {}) };
+  const finds: Record<string, number> = {};
+  if (a.finds && typeof a.finds === "object") for (const k of Object.keys(a.finds)) if (isFind(k)) finds[k] = 1;
+  const out: AdventureState = { v: 1, world, coins, cleared, ...(day ? { day } : {}), ...(Object.keys(finds).length ? { finds } : {}) };
+  if (OUTFITS.some((o) => o.id === a.wear) && canWear(out, a.wear!)) out.wear = a.wear!;
+  return out;
+}
+
+/** The treasures found in a world. */
+export function findsIn(a: AdventureState, world: number): { bells: Set<number>; gold: Set<string> } {
+  const bells = new Set<number>(), gold = new Set<string>(), pre = `w${world}:`;
+  for (const k of Object.keys(a.finds ?? {})) if (k.startsWith(pre)) { const [, kind, id] = k.split(":"); if (kind === "bell") bells.add(Number(id)); else gold.add(id!); }
+  return { bells, gold };
+}
+const bellsFound = (a: AdventureState) => Object.keys(a.finds ?? {}).filter((k) => k.includes(":bell:")).length;
+export const canWear = (a: AdventureState, id: OutfitId): boolean => bellsFound(a) >= OUTFITS.find((o) => o.id === id)!.bells;
+/** Picks up a treasure. Only once, only real ones – and it never touches coins or Elo. */
+export function withFind<T extends Holder>(p: T, id: string): T {
+  const a = adventureOf(p);
+  if (!isFind(id) || a.finds?.[id]) return p;
+  return { ...p, adventure: { ...a, finds: { ...a.finds, [id]: 1 } } };
+}
+export function withWear<T extends Holder>(p: T, id: OutfitId | null): T {
+  const a = adventureOf(p);
+  return id && !canWear(a, id) ? p : { ...p, adventure: { ...a, wear: id } };
 }
 
 export const worldOf = (a: AdventureState): WorldDef | null => WORLDS[a.world - 1] ?? null;

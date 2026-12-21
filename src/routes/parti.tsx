@@ -38,6 +38,7 @@ import { boardIntro, isTourOpponent, myBoard, ROUNDS } from "@/lib/tour";
 import { getTour, recordTourResult, useTour } from "@/lib/tour-store";
 import { Trophy, Map as MapIcon, UserPlus } from "lucide-react";
 import { PERSONAS, winBonus, gamesOf, h2h, isRivalOpponent, isShadowOpponent, rivalDef, rivalIntro, rivalOpponent, shadowIntro, shadowOpponent, shadowRegion } from "@/lib/rivals";
+import { leaveResult } from "@/adventure/session";
 import { winCoins } from "@/lib/economy";
 import { ADV_PREFIX, adventureOf, adventureOpponent, eloOf, gameResult, isAdventureOpponent, stationOf, withChessCoins, WORLDS } from "@/lib/adventure";
 import { answerRequest, getRivals, recordRivalGame, recordShadowWin, useRivals } from "@/lib/rivals-store";
@@ -169,7 +170,7 @@ function Game() {
         // Coins won at the board count towards the adventure's Elo number, whoever the opponent was.
         p = withChessCoins(p, coinsWon);
         let advFirst = false, openedWorld: number | null = null;
-        if (advId) { const r = gameResult(p, advId, outcome, today()); p = r.p; coinsWon = r.reward.coins; advFirst = r.reward.first && outcome === "win"; openedWorld = r.reward.openedWorld; }
+        if (advId) { const r = gameResult(p, advId, outcome, today()); p = r.p; coinsWon = r.reward.coins; advFirst = r.reward.first && outcome === "win"; openedWorld = r.reward.openedWorld; leaveResult({ station: advId, outcome, first: advFirst, coins: coinsWon, eloBefore, eloAfter: r.reward.eloAfter, openedWorld }); }
         p = withDayGame(withHistoryPoint(markActive(p)), today(), outcome === "win");
         p = withAppGame(p, { id: `app:${Date.now()}`, source: "app", opponent: opponent ? `${opponent.name}${tourGame ? " (turnering)" : isRival ? " (rival)" : ""}` : `Stockfish ${engineElo}`, opponentRating: engineElo, player, result: outcome, moves: game.current.history(), timeClass: tcCfg ? tcClass(tcCfg[0], tcCfg[1]) : "none" });
         const b = applyBadges(p);

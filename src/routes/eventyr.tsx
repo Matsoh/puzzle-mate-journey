@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Map as MapIcon, RotateCcw } from "lucide-react";
+import { leaveResult } from "@/adventure/session";
 import { AppHeader } from "@/components/AppHeader";
 import { Button } from "@/components/ui/button";
 import { PUZZLE_PASS, adventureOf, puzzleResult, puzzleSet, stationOf, stationState, type AdventureReward } from "@/lib/adventure";
@@ -40,6 +41,7 @@ function Station() {
     const solved = results.filter(Boolean).length;
     let got: (AdventureReward & { passed: boolean }) | null = null;
     updateProgress((p) => { const r = puzzleResult(p, id, solved); got = r.reward; return r.p; });
+    if (got) { const g = got as AdventureReward & { passed: boolean }; leaveResult({ station: id, outcome: g.passed ? "win" : "loss", first: g.first, coins: g.coins, eloBefore: g.eloBefore, eloAfter: g.eloAfter, openedWorld: null }); }
     setReward(got);
     play(solved >= PUZZLE_PASS ? "win" : "lose");
   }, [done, id, results, round]);

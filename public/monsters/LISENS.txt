@@ -1,7 +1,10 @@
 Figurene i denne mappa (.gmon) og portrettene av dem (.png) er laget fra modellpakka
 «Ultimate Monsters» av Quaternius – https://quaternius.com/packs/ultimatemonsters.html
 
-Lisens: CC0 1.0 Universal (Public Domain Dedication)
+Unntak: mike.gmon og fluffy.gmon er våre egne figurer (tegnet i src/data/bondelandsbyen.html, laget av
+scripts/heroes.mjs) og hører til Goblin Chess.
+
+Lisens for resten: CC0 1.0 Universal (Public Domain Dedication)
 https://creativecommons.org/publicdomain/zero/1.0/
 
 Pakka krever ingen navngivelse, men vi sier takk likevel: takk, Quaternius!

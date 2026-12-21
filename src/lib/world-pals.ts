@@ -6,9 +6,11 @@
 export type Hero = "mike" | "fluffy";
 /** What one player shows of themselves in the world. */
 export type PalState = {
-  /** 0 = skogen, 1 = stjernehavet, 2 = landsbyen. Friends are drawn only in the zone you are in. */
+  /** 0 = Gaffelskogen, 1 = stjernehavet (gammel), 2 = landsbyen. Friends are drawn only in the zone you are in. */
   zone: 0 | 1 | 2;
   x: number;
+  /** Height above sea level – friends jump and stand on mushrooms too. 0 in the village. */
+  y: number;
   z: number;
   /** Which way the figure faces (radians). */
   face: number;
@@ -26,7 +28,7 @@ export type PalState = {
 /** A friend as the world draws them. */
 export type Pal = PalState & { id: string; name: string };
 
-export const WIRE_VERSION = 1;
+export const WIRE_VERSION = 2;
 /** While walking: five updates a second (the world smooths between them). */
 export const SEND_MOVING_MS = 200;
 /** Standing still: a heartbeat, so friends know you are still there. */
@@ -40,29 +42,31 @@ export const MAX_PALS = 4;
 /** How long a wave shows. */
 export const WAVE_MS = 2500;
 /** The world is small; anything outside this is not a real position. */
-export const WORLD_LIMIT = 80;
+export const WORLD_LIMIT = 88;
+export const HEIGHT_LIMIT = 60;
 
 const F = { moving: 1, fluffy: 2, boots: 4, crown: 8, cloak: 16, lantern: 32, wave: 64, away: 128 } as const;
 const ALL_FLAGS = 255;
 
-/** Six small integers: version, zone, x·100, z·100, face·100, flags. */
+/** Seven small integers: version, zone, x·100, y·100, z·100, face·100, flags. */
 export function encode(s: PalState): number[] {
   const flags = (s.moving ? F.moving : 0) | (s.hero === "fluffy" ? F.fluffy : 0) | (s.boots ? F.boots : 0) | (s.crown ? F.crown : 0) | (s.cloak ? F.cloak : 0) | (s.lantern ? F.lantern : 0) | (s.wave ? F.wave : 0) | (s.away ? F.away : 0);
-  return [WIRE_VERSION, s.zone, Math.round(s.x * 100), Math.round(s.z * 100), Math.round(wrapAngle(s.face) * 100), flags];
+  return [WIRE_VERSION, s.zone, Math.round(s.x * 100), Math.round(s.y * 100), Math.round(s.z * 100), Math.round(wrapAngle(s.face) * 100), flags];
 }
 
 /** Strict: anything that is not exactly a well-formed position is dropped. */
 export function decode(raw: unknown): PalState | null {
-  if (!Array.isArray(raw) || raw.length !== 6) return null;
+  if (!Array.isArray(raw) || raw.length !== 7) return null;
   if (!raw.every((n) => typeof n === "number" && Number.isInteger(n))) return null;
-  const [v, zone, x, z, face, flags] = raw as number[];
+  const [v, zone, x, y, z, face, flags] = raw as number[];
   if (v !== WIRE_VERSION) return null;
   if (zone !== 0 && zone !== 1 && zone !== 2) return null;
   if (Math.abs(x!) > WORLD_LIMIT * 100 || Math.abs(z!) > WORLD_LIMIT * 100) return null;
+  if (y! < -500 || y! > HEIGHT_LIMIT * 100) return null;
   if (Math.abs(face!) > 315) return null;
   if (flags! < 0 || flags! > ALL_FLAGS) return null;
   const has = (bit: number) => (flags! & bit) !== 0;
-  return { zone, x: x! / 100, z: z! / 100, face: face! / 100, moving: has(F.moving), hero: has(F.fluffy) ? "fluffy" : "mike", boots: has(F.boots), crown: has(F.crown), cloak: has(F.cloak), lantern: has(F.lantern), wave: has(F.wave), away: has(F.away) };
+  return { zone, x: x! / 100, y: y! / 100, z: z! / 100, face: face! / 100, moving: has(F.moving), hero: has(F.fluffy) ? "fluffy" : "mike", boots: has(F.boots), crown: has(F.crown), cloak: has(F.cloak), lantern: has(F.lantern), wave: has(F.wave), away: has(F.away) };
 }
 
 /** Into (−π, π]. */
@@ -83,7 +87,8 @@ export function sanitizeOwn(raw: unknown): PalState | null {
   if (x === null || z === null || Math.abs(x) > WORLD_LIMIT || Math.abs(z) > WORLD_LIMIT) return null;
   const zone = r["zone"] === 0 || r["zone"] === 1 || r["zone"] === 2 ? r["zone"] : null;
   if (zone === null) return null;
-  return { zone, x, z, face: wrapAngle(num(r["face"]) ?? 0), moving: r["moving"] === true, hero: r["hero"] === "fluffy" ? "fluffy" : "mike", boots: r["boots"] === true, crown: r["crown"] === true, cloak: r["cloak"] === true, lantern: r["lantern"] === true, wave: false, away: false };
+  const y = Math.max(-5, Math.min(HEIGHT_LIMIT, num(r["y"]) ?? 0));
+  return { zone, x, y, z, face: wrapAngle(num(r["face"]) ?? 0), moving: r["moving"] === true, hero: r["hero"] === "fluffy" ? "fluffy" : "mike", boots: r["boots"] === true, crown: r["crown"] === true, cloak: r["cloak"] === true, lantern: r["lantern"] === true, wave: false, away: false };
 }
 
 const look = (s: PalState) => `${s.zone}${s.moving ? 1 : 0}${s.hero}${s.boots ? 1 : 0}${s.crown ? 1 : 0}${s.cloak ? 1 : 0}${s.lantern ? 1 : 0}${s.wave ? 1 : 0}${s.away ? 1 : 0}`;

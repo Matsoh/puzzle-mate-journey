@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { decodeMonster } from "./monster-mesh";
-import { forgetMonsters, monsterFigure } from "./monster-store";
+import { forgetMonsters, monsterFigure, townFigure } from "./monster-store";
 import { MONSTERS, MONSTER_NAMES, MONSTER_REV, figureFor, isMonster, monsterUrl } from "./monsters";
 
 const file = (name: string) => `public/monsters/${name}.gmon`;
@@ -30,10 +30,21 @@ describe("monstrene i verden", () => {
       expect(mesh, name).not.toBeNull();
       expect(mesh.clips[0], name).toMatchObject({ name: "idle", first: 0 });
       expect(mesh.clips[0]!.frames, name).toBeGreaterThanOrEqual(2);
+      // Alt oppførselen i eventyret trenger av bevegelser.
+      for (const clip of ["idle", "walk", "wave", "yes", "no", "hit", "taunt"]) expect(mesh.clips.some((c) => c.name === clip), `${name}:${clip}`).toBe(true);
       // Står på bakken, og er omtrent så høy som den er bred (ingen figur ligger eller er skalert feil).
       expect(mesh.min[1], name).toBeCloseTo(0, 5);
       expect(mesh.height, name).toBeGreaterThan(1);
       expect(mesh.index.length / 3, name).toBeLessThan(9000);
+    }
+  });
+
+  it("har heltene som figurer der hver del er et ledd", () => {
+    for (const [hero, joints] of [["mike", 10], ["fluffy", 15]] as const) {
+      const mesh = decodeMonster(new Uint8Array(readFileSync(file(hero))))!;
+      expect(mesh, hero).not.toBeNull();
+      expect(mesh.joints, hero).toBe(joints);
+      expect(mesh.clips, hero).toEqual([]);
     }
   });
 
@@ -64,7 +75,11 @@ describe("henting av figurer", () => {
     await settle();
     const fig = monsterFigure("wizard", fetcher)!;
     expect(fig).toMatchObject({ name: "wizard", ...MONSTERS.wizard });
-    expect(fig.frames.length).toBeGreaterThan(1);
+    expect(fig.clips.length).toBeGreaterThan(5);
+    const town = townFigure("wizard", fetcher)!;
+    expect(town.frames).toHaveLength(6);
+    expect(town).toMatchObject({ name: "wizard", tall: MONSTERS.wizard.tall, clips: [{ name: "idle", first: 0, frames: 6 }] });
+    expect(town.rgb).toHaveLength(town.verts * 3);
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(fetcher).toHaveBeenCalledWith(monsterUrl("wizard"));
   });

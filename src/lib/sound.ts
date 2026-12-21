@@ -65,6 +65,11 @@ export function play(name: SoundName) {
   }
 }
 
+/** The shared audio context, or null when sound is muted (the adventure mixes its own music and effects on it). */
+export function audio(): AudioContext | null {
+  return getProgress().muted ? null : ac();
+}
+
 export function unlockAudio() {
   ac();
 }

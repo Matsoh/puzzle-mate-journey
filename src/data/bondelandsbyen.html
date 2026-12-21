@@ -48,7 +48,8 @@ kbd{display:inline-block;border:1px solid #fceac890;border-radius:5px;padding:5p
 .action:hover{color:#142121;background:#ffe2a0}
 .action svg{margin-right:8px}
 #act kbd{background:#53330820;border-color:#6e510749;color:#142121;margin:0 0 0 13px}
-#pad{display:none;position:absolute;bottom:var(--bottom);left:var(--edge);width:108px;height:108px;background:#03222e4a;box-shadow:inset 0 0 22px #12272582;border:1px solid #ffefc878;border-radius:50%;touch-action:none}
+#pad{display:none;position:absolute;bottom:var(--bottom);left:var(--edge);width:108px;height:108px;background:#03222e4a;box-shadow:inset 0 0 22px #12272582;border:1px solid #ffefc878;border-radius:50%;touch-action:none;pointer-events:none;opacity:.6}
+#pad.live{bottom:auto;opacity:1;z-index:3}#scene{touch-action:none}
 #stick{display:block;pointer-events:none;position:absolute;left:31px;top:31px;width:44px;height:44px;border-radius:50%;background:#f4edda70;border:2px solid #fef5cb99}
 dialog{width:min(438px,94vw);color:var(--paper);background:linear-gradient(145deg,#183735,#08191f 62%);border-radius:20px;padding:clamp(18px,3.4vh,29px);border:1px solid #f8d59084;box-shadow:0 15px 86px #0008;overscroll-behavior:contain;max-height:96dvh}
 dialog::backdrop{background:#03111bb5;backdrop-filter:blur(7px)}
@@ -517,7 +518,7 @@ dialog .action{width:100%;margin-top:18px}
 <p>Trykk på en byboer for å hilse. Når en figur er nær deg, kan du også trykke F. I Bykart finner du alle figurene under «Folk på torget».</p>
 <p>Trykk på skiltene for å gå til husene eller bruk <strong>Bykart</strong> (M) for å gå rett inn. Gå nær en dør og trykk E. Start gjerne med en øvelse på Mike Skolen.</p><p>Trykk på myntene for å handle. Du kan tjene inntil 80 spillmynter per dag her. Når du har kjøpt en byggekasse, kan du bygge på tomta ved huset ditt. Utstyret virker også på eventyr.</p>
 <p>Stjernehvalen har mistet veien hjem. Åpne porten i Gaffelskogen og tenne fyret i Stjernehavet.</p>
-<p>Gå med <strong>WASD</strong>, piltastene eller styrespaken. Dra for å se deg rundt. Du kan også bruke Z og X. Trykk på mellomrom for å hoppe.</p>
+<p>På iPad og mobil: venstre tommel går – styrespaken kommer der du setter den – og høyre side ser seg rundt. Sveip til høyre, så ser du til høyre. Med tastatur: <strong>WASD</strong> eller piltastene, dra med musa for å se, C stiller kameraet bak figuren, og mellomrom hopper. Håndkontroll virker også.</p>
 <p><strong>Vis vei</strong> fører deg til neste prøve. Trykk på den gylne knappen eller E. Velg først en hvit brikke, deretter et felt. Prikkene viser lovlige trekk.</p>
 <p>I <strong>Stjerneboka</strong> kan du spille løste oppgaver på nytt, prøve nye stillinger og reise mellom områdene. Du kan ta pause etter hver oppgave.</p>
 <p>Tre voktere utfordrer deg til sjakk. Spill ferdig for å komme videre, også om du taper. I <strong>Vesenboka</strong> (V) kan du fortsette partier, møte figurene igjen og velge reisefølge. Vennskap er valgfritt. Alle vesenene er figurer i spillet.</p>
@@ -3146,6 +3147,8 @@ function goal(){
  return route[state.solved];
 }
 function travel(zone,boot=false){
+ // In the app the forest is a world of its own (src/adventure): the gate leads there.
+ if(zone===0&&advOn()){cancelWalk();hostAct('place:forest');return}
  if(zone===1&&progress.done<3)return;
  cancelWalk();
  if(zone!==2)progress.zone=zone;
@@ -3196,7 +3199,7 @@ function jump(){
   if(!kit.boots||airUsed)return;
   airUsed=true;state.magic=1.57
  }
- jumpSpeed=3.94;tone(622,.22,0,.03);tone(932,.29,.07,.029)
+ jumpSpeed=5.5;tone(622,.22,0,.03);tone(932,.29,.07,.029)
 }
 $('jump').onclick=jump;
 function refresh(){
@@ -3823,7 +3826,7 @@ function cottage(){
  hostPanel=cottage
 }
 function enterPlace(n){
- if(n===6){leaveTown();travel(progress.zone,true);return}
+ if(n===6){leaveTown();if(advOn()){hostAct('place:forest');return}travel(progress.zone,true);return}
  if(n===8){if(advOn())return;leaveTown();folks();return}
  const visit=[school,cupRoom,lobby,shop,cottage,movieHouse,null,builder][n];
  if(visit)visit()
@@ -3905,6 +3908,7 @@ const goApp=(key,clip)=>{
 // host.world() says (HUD, cards per house, challengers, levels) and reports a tap with host.act(id).
 // Graphics may change freely; never compute rewards, unlocks or destinations in this file.
 var hostState=null,hostPanel=null,hostPaused=false,hostClock=0;
+try{hostPaused=host?.asleep?.()===true}catch{}
 function W(fresh){
  if(!host?.world)return null;
  if(fresh||!hostState){try{hostState=host.world()}catch{hostState=null}}
@@ -4107,6 +4111,8 @@ window.addEventListener('keydown',e=>{
 
 
 const keys=new Set(),stick={x:0,y:0},canvas=$('scene');
+// Speed eases in and out (vel), and the camera swings in behind Mike a moment after the player last looked around (looked).
+const vel={x:0,z:0};let looked=9,padWas=[];
 const trees=colliders.concat([[-1.38,.22,.72],[3.65,-14.4,.54]]);
 let way=[],following=false,drag=null,padId=null,markerOff=null;
 function distance(x,z){return hypot(x-state.x,z-state.z)}
@@ -4179,7 +4185,7 @@ function pathToGoal(){
  return [];
 }
 function cancelWalk(){
- autoTown=false;way=[];following=false;keys.clear();drag=null;stick.x=stick.y=0;padId=null;
+ autoTown=false;way=[];following=false;keys.clear();drag=null;stick.x=stick.y=0;vel.x=vel.z=0;restPad();
  $('stick').style.transform='';$('face').lastChild.textContent=inTown()?'Til '+doors[homeAim].name:'Vis vei';
 }
 function guide(){
@@ -4198,7 +4204,7 @@ function advance(dt){
  }
  s.magic=max(0,s.magic-dt);
  if(s.hop>0||jumpSpeed>0){
-  s.hop=max(0,s.hop+jumpSpeed*dt-5.8*dt*dt);jumpSpeed=s.hop?jumpSpeed-11.6*dt:0;if(!s.hop)airUsed=false
+  s.hop=max(0,s.hop+jumpSpeed*dt-8.6*dt*dt);jumpSpeed=s.hop?jumpSpeed-17.2*dt:0;if(!s.hop)airUsed=false
  }
  let x=0,z=0;
  if(following){
@@ -4214,24 +4220,32 @@ function advance(dt){
   }
  }else{
   const held=(a,b)=>keys.has(a)||keys.has(b)?1:0;
-  let F=held('KeyW','ArrowUp')-held('KeyS','ArrowDown')-stick.y;
-  let R=held('KeyD','ArrowRight')-held('KeyA','ArrowLeft')+stick.x;
-  s.yaw+=(held('KeyX','KeyX')-held('KeyZ','KeyZ'))*dt*1.93;
-  let d=dt*(kit.cloak?5.58:3.85)/max(1,hypot(F,R));
-  x=(sin(s.yaw)*F+cos(s.yaw)*R)*d;z=(-cos(s.yaw)*F+sin(s.yaw)*R)*d;
+  const joy=gamepad();
+  let F=held('KeyW','ArrowUp')-held('KeyS','ArrowDown')-stick.y+joy.y;
+  let R=held('KeyD','ArrowRight')-held('KeyA','ArrowLeft')+stick.x+joy.x;
+  const turn=held('KeyX','KeyX')-held('KeyZ','KeyZ')+joy.look;
+  s.yaw+=turn*dt*2.3;s.pitch=clamp(s.pitch+joy.tilt*dt*1.4,-.55,.17);
+  looked=turn||joy.tilt?0:looked+dt;
+  const len=hypot(F,R),top=(kit.cloak?6:4.5)/max(1,len);
+  // The stick always means "that way on the screen".
+  const wantX=(sin(s.yaw)*F+cos(s.yaw)*R)*top,wantZ=(-cos(s.yaw)*F+sin(s.yaw)*R)*top,grip=1-Math.exp(-(len>.05?11:15)*dt);
+  vel.x+=(wantX-vel.x)*grip;vel.z+=(wantZ-vel.z)*grip;
+  if(len<.05&&hypot(vel.x,vel.z)<.06)vel.x=vel.z=0;
+  x=vel.x*dt;z=vel.z*dt;
+  // Running sideways brings the camera round behind him; running towards the camera leaves it alone.
+  if(len>.2&&looked>.8&&!drag)s.yaw+=R/max(1,len)*.8*min(1,(looked-.8)*1.4)*dt;
  }
  let oldX=s.x,oldZ=s.z;
  if(walkable(s.x+x,s.z+z)){s.x+=x;s.z+=z}
  else if(!following){
-  if(walkable(s.x+x,s.z))s.x+=x;
-  if(walkable(s.x,s.z+z))s.z+=z;
+  if(walkable(s.x+x,s.z))s.x+=x;else vel.x*=.4;
+  if(walkable(s.x,s.z+z))s.z+=z;else vel.z*=.4;
  }else cancelWalk();
  let speed=hypot(s.x-oldX,s.z-oldZ);
  s.moving=mix(s.moving,speed>.00001?1:0,1-Math.exp(-16*dt));
  if(speed>.00001)s.face=approach(s.face,atan2(x,z),1-Math.exp(-15*dt));
  s.stride+=speed*3.55;
  s.idle=speed>.00001?0:s.idle+dt;
- if(s.idle>2.1&&!drag)s.face=approach(s.face,-s.yaw+.068,1-Math.exp(-dt*4));
  $('speech').classList.toggle('walking',s.idle<1.1||!!s.finale);
  $('speech').hidden=!!s.finale;
  visitorStep(dt);townTick(dt);
@@ -4316,6 +4330,7 @@ window.addEventListener('keydown',e=>{
  if(modal()||e.ctrlKey||e.metaKey||e.altKey)return;
  if(e.code==='KeyH'&&!e.repeat){heroes();return}
  if(e.code==='KeyE'&&!e.repeat){interact();return}
+ if(e.code==='KeyC'&&!e.repeat){state.yaw=Math.PI-state.face;looked=0;return}
  if(e.code==='KeyV'&&!e.repeat){if(!advOn())folks();return}
  if(e.code==='KeyB'&&!e.repeat){if(!advOn())showBook();return}
  if(e.code==='Space'&&!e.repeat){if(e.target?.tagName!=='BUTTON'){e.preventDefault();jump()}return}
@@ -4330,25 +4345,44 @@ document.addEventListener('visibilitychange',()=>{
  cancelWalk();if(!audio||!soundOn)return;
  if(document.hidden)audio.suspend();else audio.resume()
 });
+const pad=$('pad');
+// Touch: the left thumb steers and the stick appears where it lands; everything else on the screen looks around.
+function restPad(){padId=null;pad.classList.remove('live');pad.style.left=pad.style.top='';$('stick').style.transform='';stick.x=stick.y=0}
+function holdPad(e){
+ padId=e.pointerId;pad.classList.add('live');pad.dataset.x=e.clientX;pad.dataset.y=e.clientY;
+ pad.style.left=e.clientX-54+'px';pad.style.top=e.clientY-54+'px'
+}
+function steer(e){
+ if(e.pointerId!==padId)return;
+ let X=+pad.dataset.x,Y=+pad.dataset.y,x=e.clientX-X,y=e.clientY-Y,d=hypot(x,y);
+ // Dragged past the rim: the stick follows the thumb, so turning round is instant.
+ if(d>52){X+=x/d*(d-52);Y+=y/d*(d-52);pad.dataset.x=X;pad.dataset.y=Y;pad.style.left=X-54+'px';pad.style.top=Y-54+'px';x=e.clientX-X;y=e.clientY-Y;d=52}
+ const k=d<7?0:min(1,(d-7)/36)/d;stick.x=x*k;stick.y=y*k;$('stick').style.transform='translate('+x*.62+'px,'+y*.62+'px)'
+}
 canvas.onpointerdown=e=>{
- if(following)cancelWalk();canvas.focus({preventScroll:true});canvas.setPointerCapture(e.pointerId);
+ if(following)cancelWalk();canvas.focus({preventScroll:true});try{canvas.setPointerCapture(e.pointerId)}catch{}
+ if(e.pointerType!=='mouse'&&padId===null&&e.clientX<innerWidth*.46&&!(typeof building!=='undefined'&&building)){holdPad(e);return}
  drag={id:e.pointerId,x:e.clientX,y:e.clientY}
 };
 canvas.onpointermove=e=>{
+ if(e.pointerId===padId){steer(e);return}
  if(!drag||drag.id!==e.pointerId)return;
- state.yaw-=(e.clientX-drag.x)*.005;state.pitch=clamp(state.pitch+(e.clientY-drag.y)*.0035,-.55,.17);
+ // Swipe right looks right, swipe up looks up.
+ const k=(e.pointerType==='mouse'?3.2:4.4)/clamp(innerWidth,420,1100);
+ state.yaw+=(e.clientX-drag.x)*k;state.pitch=clamp(state.pitch-(e.clientY-drag.y)*k*.7,-.55,.17);looked=0;
  drag.x=e.clientX;drag.y=e.clientY;
 };
-canvas.onlostpointercapture=()=>drag=null;
-const pad=$('pad');
-function steer(e){
- if(e.pointerId!==padId)return;
- let r=pad.getBoundingClientRect(),x=e.clientX-r.x-r.width/2,y=e.clientY-r.y-r.height/2,f=max(34,hypot(x,y));
- stick.x=x/f;stick.y=y/f;$('stick').style.transform='translate('+stick.x*31+'px,'+stick.y*31+'px)'
+canvas.onlostpointercapture=canvas.onpointerup=canvas.onpointercancel=e=>{if(e.pointerId===padId)restPad();else if(drag?.id===e.pointerId)drag=null};
+// PlayStation, Xbox or Switch controller: left stick walks, right stick looks, A jumps, Y goes in.
+function gamepad(){
+ const none={x:0,y:0,look:0,tilt:0};let g=null;
+ try{g=[...(navigator.getGamepads?.()||[])].find(q=>q?.connected&&q.axes.length>1)}catch{}
+ if(!g)return none;
+ const axis=i=>{const v=g.axes[i]||0;return abs(v)<.16?0:(v-Math.sign(v)*.16)/.84},down=i=>!!g.buttons[i]?.pressed,edge=i=>down(i)&&!padWas[i];
+ if(edge(0)||edge(1))jump();if(edge(3))interact();
+ padWas=g.buttons.map(b=>b.pressed);
+ return {x:axis(0)+down(15)-down(14),y:-axis(1)+down(12)-down(13),look:axis(2),tilt:-axis(3)*.6}
 }
-pad.onpointerdown=e=>{if(following)cancelWalk();padId=e.pointerId;pad.setPointerCapture(padId);steer(e)};
-pad.onpointermove=steer;
-pad.onlostpointercapture=()=>{padId=null;stick.x=stick.y=0;$('stick').style.transform=''};
 // A choice in the world changes the playable character. Mike always stays the coach.
 const heroPanel=$('heroPanel'),heroButton=$('heroSwitch');
 const heroName=()=>hero==='fluffy'?'Fluffy':'Mike';

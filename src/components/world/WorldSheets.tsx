@@ -7,6 +7,7 @@ import { MuteToggle } from "@/components/AppHeader";
 import { LogoutButton, SyncStatus } from "@/components/SyncStatus";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { AvatarImage } from "@/components/PlayerAvatar";
+import { getPlace, setPlace } from "@/adventure/session";
 import { ADV_PREFIX, PUZZLE_PASS, PUZZLE_SET, REMATCH_COINS, adventureOf, bossAwake, ceilingOf, eloOf, playElo, stationOf, stationState } from "@/lib/adventure";
 import type { PartKey } from "@/lib/avatar";
 import { monsterPortrait } from "@/lib/monsters";
@@ -26,6 +27,8 @@ import { VILLAGE_CHALLENGERS, type Action } from "@/lib/world-game";
 import { liveAction, openChestToday } from "@/lib/world-host";
 
 export type WorldController = {
+  /** The creature whose sheet is open, if any (the adventure keeps the camera on it). */
+  open: string | null;
   /** A tap in the world (3D or the plain list): go somewhere, or open a sheet here. */
   act: (id: string) => void;
   ui: ReactNode;
@@ -95,7 +98,8 @@ export function useWorldSheets(): WorldController {
       if (a.to === "/stigen") void navigate({ to: "/stigen", search: { boss: a.boss } });
       else if (a.to === "/kino") void navigate({ to: "/kino", search: { klipp: undefined } });
       else void navigate({ to: a.to });
-    } else if (a.type === "sheet") {
+    } else if (a.type === "place") setPlace(a.place);
+    else if (a.type === "sheet") {
       if (a.sheet === "encounter" && a.arg) setEnc(a.arg);
       else if (a.sheet === "shadow" && a.arg) setShadow(Number(a.arg));
       else if (a.sheet === "inbox") { setInbox(true); markNotesRead(); }
@@ -123,7 +127,7 @@ export function useWorldSheets(): WorldController {
       {adv && <AdventureSheet id={adv} onClose={() => setAdv(null)} onPlay={(tc) => { const id = adv; setAdv(null); void navigate({ to: "/parti", search: { opp: ADV_PREFIX + id, elo: undefined, tc, color: "r", tour: undefined, round: undefined, enc: undefined } }); }} onSolve={() => { const id = adv; setAdv(null); void navigate({ to: "/eventyr", search: { s: id } }); }} />}
     </>
   );
-  return { act, ui };
+  return { act, ui, open: adv };
 }
 
 /** The player's own choice: be seen by friends in the world, or walk around unseen. */
@@ -194,9 +198,9 @@ function SettingsSheet({ onClose }: { onClose: () => void }) {
   );
 }
 
-function Sheet({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+function Sheet({ label, onClose, children, side }: { label: string; onClose: () => void; children: ReactNode; side?: boolean }) {
   return (
-    <div role="dialog" aria-modal="true" aria-label={label} className="celebrate" onClick={onClose}>
+    <div role="dialog" aria-modal="true" aria-label={label} className={side ? "celebrate celebrate--side" : "celebrate"} onClick={onClose}>
       <div className="celebrate__card animate-pop" onClick={(e) => e.stopPropagation()}>
         <button type="button" className="world__close" onClick={onClose} aria-label="Lukk"><X className="size-4" /></button>
         {children}
@@ -218,8 +222,8 @@ function AdventureSheet({ id, onClose, onPlay, onSolve }: { id: string; onClose:
   const boss = def.kind === "boss";
   const puzzle = def.kind === "puzzle";
   return (
-    <Sheet label="Eventyret" onClose={onClose}>
-      <div className="mx-auto grid place-items-center" style={{ height: 150 }}><img src={monsterPortrait(figure)} alt="" width={150} height={150} draggable={false} /></div>
+    <Sheet label="Eventyret" onClose={onClose} side={getPlace() === "forest"}>
+      <div className="adv-portrait mx-auto grid place-items-center" style={{ height: 150 }}><img src={monsterPortrait(figure)} alt="" width={150} height={150} draggable={false} /></div>
       <p className="celebrate__eyebrow">{boss ? `Minisjef · ${world.name}` : `${def.title} · ${world.name}`}</p>
       <h2 className="celebrate__title">{def.name}</h2>
       <p className="celebrate__sub">{puzzle ? def.style : `Spiller rundt ${playElo(def, p.rating)} · ${def.style}`}</p>

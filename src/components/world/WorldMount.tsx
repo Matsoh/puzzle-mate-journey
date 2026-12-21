@@ -3,7 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { getClip } from "@/data/gotham";
 import { adventureOf, eloOf, withChessCoins } from "@/lib/adventure";
 import { ENGINE_ELO_OFFSET, OPPONENTS, isUnlocked } from "@/lib/opponents";
-import { monsterFigure } from "@/lib/monster-store";
+import { townFigure } from "@/lib/monster-store";
 import { getProgress, updateProgress, useProgress } from "@/lib/progress";
 import { pendingRequests } from "@/lib/rivals";
 import { getRivals, useRivals } from "@/lib/rivals-store";
@@ -36,6 +36,8 @@ export function WorldMount({ active, act, onFail }: { active: boolean; act: (id:
   actRef.current = act;
   const failRef = useRef(onFail);
   failRef.current = onFail;
+  const activeRef = useRef(active);
+  activeRef.current = active;
 
   useEffect(() => {
     const el = frame.current;
@@ -56,7 +58,9 @@ export function WorldMount({ active, act, onFail }: { active: boolean; act: (id:
       /** … and asks which friends to draw. Names come from their profiles; positions are validated numbers. */
       pals: () => currentPals(),
       /** The creature for a challenger (`world().challengers[i].figure`): the ready mesh, or null while it is being fetched. */
-      mesh: (name: unknown) => (alive ? monsterFigure(name) : null),
+      mesh: (name: unknown) => (alive ? townFigure(name) : null),
+      /** Asked once when the scene starts: is something else open on top (a house, the forest)? Then it waits with drawing. */
+      asleep: () => !activeRef.current,
       /** The 3D scene could not start or lost its graphics context: show the plain list instead. */
       failed: () => { if (alive) failRef.current(); },
       /** A tap on a card, a challenger or the chest. Unknown ids do nothing. */

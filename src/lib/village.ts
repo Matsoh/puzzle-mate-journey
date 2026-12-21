@@ -41,6 +41,14 @@ export function readVillage(p: VillageProfile, key: string): string | null {
   return JSON.stringify({ ...JSON.parse(value || "{}"), coins: p.coins });
 }
 
+/** What the hero wears from the village shop (so he looks the same everywhere). */
+export function villageKit(p: VillageProfile): { boots: boolean; crown: boolean; cloak: boolean } {
+  let on: unknown[] = [], owned: unknown[] = [];
+  try { const t = JSON.parse(p.village?.[TOWN] ?? "{}") as { on?: unknown; owned?: unknown }; if (Array.isArray(t.on)) on = t.on; if (Array.isArray(t.owned)) owned = t.owned; } catch { /* odelagt lagring: ingenting på */ }
+  const has = (id: string) => on.includes(id) && owned.includes(id);
+  return { boots: has("boots"), crown: has("crown"), cloak: has("cloak") };
+}
+
 // Guard against using an old balance after a cloud update or another purchase.
 export function writeVillage<P extends VillageProfile>(p: P, key: string, value: string, expected: string | null): P {
   const before = readVillage(p, key);
