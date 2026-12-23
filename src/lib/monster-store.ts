@@ -32,7 +32,7 @@ export function monsterFigure(name: unknown, fetcher: typeof fetch = fetch): Mon
 
 /** Mike og Fluffy, til eventyrverdenen. */
 export async function heroFigures(fetcher: typeof fetch = fetch): Promise<{ mike: MonsterMesh; fluffy: MonsterMesh }> {
-  const get = async (name: string) => { const res = await fetcher(`/monsters/${name}.gmon?v=${MONSTER_REV}`), mesh = res.ok ? decodeMonster(await res.arrayBuffer()) : null; if (!mesh) throw new Error(`mangler ${name}`); return mesh; };
+  const get = async (name: string) => { const res = await fetcher(`/monsters/${name}.gmon?v=${MONSTER_REV}-plush1`), mesh = res.ok ? decodeMonster(await res.arrayBuffer()) : null; if (!mesh) throw new Error(`mangler ${name}`); return mesh; };
   const [mike, fluffy] = await Promise.all([get("mike"), get("fluffy")]);
   return { mike, fluffy };
 }

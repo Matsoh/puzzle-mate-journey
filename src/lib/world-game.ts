@@ -203,7 +203,7 @@ function placeCards(i: GameInput, c: WorldCtx): Record<PlaceKey, Card[]> {
       go("kino", "▶", "Kinosalen", c.kinoSeen ? "Dagens video er sett" : `I dag: ${c.kinoTitle}`, c.kinoSeen ? { tone: "done" } : { tone: "gold" }),
     ],
     home: [
-      { id: "place:wardrobe", icon: "🎩", title: "Garderoben", sub: "Farger, hatter og spor til figuren din · i Gaffelskogen" },
+      { id: "place:wardrobe", icon: "🎩", title: "Garderoben", sub: "Prøv klær, hatter og utstyr på Mike og Fluffy" },
       go("avatar", "☻", "Avatarverkstedet", `${p.coins ?? 0} mynter å handle for`),
       go("stats", "↗", "Fremgang", `${elo} Elo · ${Math.max(0, GOAL - elo)} igjen til ${GOAL}`),
       go("collection", "❖", "Monsterboken", "Motivene du har funnet og dem du har slått"),

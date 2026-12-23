@@ -16,12 +16,29 @@ describe("katalogen", () => {
   it("endrer aldri rekkefølgen (den er tallet venner får): nye ting legges sist i gruppa", () => {
     expect(SLOTS.map((s) => `${s.id}:${itemsIn(s.id).map((x) => x.id).join(",")}`)).toEqual([
       "body:kb-bla,kb-lilla,kb-rod,kb-oransje,kb-rosa,kb-gul,kb-turkis,kb-natt,kb-sno,kb-gull", "accent:ka-gul,ka-bla,ka-gronn,ka-lilla,ka-hvit,ka-rosa", "eye:ke-gronn,ke-rav,ke-lilla,ke-rod,ke-bla",
-      "head:sopphatt,nisse,lue,caps,krans,trollhatt,viking", "face:briller,solbriller,bart", "neck:sloyfe,skjerf,medalje", "back:bladkappe,sekk,ballong,vinger", "trail:blader,bobler,stjerner,regnbue,gull", "glimt:kg-bla,kg-rosa,kg-gronn",
+      "head:sopphatt,nisse,lue,caps,krans,trollhatt,viking", "face:briller,solbriller,bart", "neck:sloyfe,skjerf,medalje", "back:bladkappe,sekk,ballong,vinger", "trail:blader,bobler,stjerner,regnbue,gull", "glimt:kg-bla,kg-rosa,kg-gronn", "coat:vinter,skogvakt,stjernefrakk",
     ]);
   });
 });
 
 describe("kjøp og bruk", () => {
+  it("tar på en genser uten å erstatte hatt og sekk eller ta betalt to ganger", () => {
+    const before = buy(buy(me(), "lue"), "sekk");
+    const after = buy(before, "vinter");
+    expect(lookOf(after)).toEqual({ head: "lue", back: "sekk", coat: "vinter" });
+    expect(after.coins).toBe(before.coins - 60);
+    expect(buy(after, "vinter")).toBe(after);
+    expect(lookOf(wear(after, "coat", null))).toEqual(lookOf(before));
+    expect(eloOf(after.adventure)).toBe(eloOf(before.adventure));
+  });
+
+  it("beholder gamle utseendekoder når klær legges i de to øverste bitene", () => {
+    const old = { head: "lue", back: "sekk", glimt: "kg-gronn" };
+    const code = 3 * 2 ** 10 + 2 * 2 ** 18 + 3 * 2 ** 24;
+    expect(lookFromCode(code)).toEqual(old);
+    expect(lookCode({ ...old, coat: "stjernefrakk" })).toBe(code + 3 * 2 ** 26);
+  });
+
   it("trekker mynter fra saldoen – men aldri fra Elo", () => {
     const rich = withChessCoins(me(0), 250), bought = buy(rich, "lue");
     expect(bought.coins).toBe(170); expect(closetOf(bought)).toEqual({ owned: ["lue"], on: { head: "lue" } });
@@ -57,7 +74,7 @@ describe("kjøp og bruk", () => {
 describe("utseendet som ett tall", () => {
   it("kommer likt tilbake, for hver ting og for alt på en gang", () => {
     for (const x of WARDROBE) expect(lookFromCode(lookCode({ [x.slot]: x.id })), x.id).toEqual({ [x.slot]: x.id });
-    const all = { body: "kb-gull", accent: "ka-rosa", eye: "ke-bla", head: "viking", face: "bart", neck: "medalje", back: "vinger", trail: "gull", glimt: "kg-gronn" };
+    const all = { coat: "skogvakt", body: "kb-gull", accent: "ka-rosa", eye: "ke-bla", head: "viking", face: "bart", neck: "medalje", back: "vinger", trail: "gull", glimt: "kg-gronn" };
     expect(lookFromCode(lookCode(all))).toEqual(all); expect(lookCode(all)).toBeLessThan(LOOK_LIMIT); expect(lookCode({})).toBe(0);
   });
   it("blir til «ingenting» når det ikke er et gyldig tall, og hopper over ukjente valg", () => {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as RPointer } from "react";
-import { Camera, Compass, Hand, House, Map as MapIcon, Menu, Shirt, Sparkles, X } from "lucide-react";
+import { Camera, Compass, Hand, House, Map as MapIcon, Menu, Shirt, Sparkles, RotateCcw, RotateCw, ZoomIn, ZoomOut, X } from "lucide-react";
 import type { Adventure, Hud } from "@/adventure/scene/game";
 import { GOLD } from "@/adventure/gaffelskogen";
 import { lastSpot, rememberSpot, setPlace, takeResult, takeWish } from "@/adventure/session";
@@ -161,7 +161,7 @@ function AdventureMenu({ game, onClose, onWardrobe }: { game: Adventure; onClose
         <h2>Gaffelskogen</h2>
         <h3><MapIcon /> Reis til</h3>
         <div className="adv-menu__grid">{game.areas().map((x) => <button key={x.id} type="button" disabled={!x.open} onClick={() => { game.travel(x.id); onClose(); }}>{x.open ? x.name : "???"}<small>{x.open ? "Åpen" : "Vinn flere stjerner"}</small></button>)}</div>
-        <button type="button" className="adv-menu__toggle" onClick={onWardrobe}><Shirt /> Garderoben – farger, hatter og spor</button>
+        <button type="button" className="adv-menu__toggle" onClick={onWardrobe}><Shirt /> Garderoben – klær, farger og utstyr</button>
         <h3>♞ Gullspringere</h3>
         <ul>{GOLD.map((g) => <li key={g.id} className={finds.gold.has(g.id) ? "is-found" : ""}><b>{finds.gold.has(g.id) ? "♞" : "?"}</b>{finds.gold.has(g.id) ? g.name : g.hint}</li>)}</ul>
         <h3>Styring</h3>
@@ -173,7 +173,24 @@ function AdventureMenu({ game, onClose, onWardrobe }: { game: Adventure; onClose
   );
 }
 
-const TAB_ICON: Record<Slot, string> = { body: "🎨", accent: "🖌️", eye: "👁️", head: "🎩", face: "👓", neck: "🧣", back: "🎒", trail: "✨", glimt: "💡" };
+// A small swatch of the actual cut and stitching, including when the item isn't owned yet.
+function CoatIcon({ id }: { id: string }) {
+  const winter = id === "vinter", forest = id === "skogvakt";
+  const cloth = winter ? "#d53845" : forest ? "#168a79" : "#7250be";
+  const trim = winter ? "#fff3ce" : "#ffcb68", hem = winter ? "#243553" : forest ? "#693727" : "#322258";
+  return (
+    <svg viewBox="0 0 68 56" aria-hidden className="ward-coat">
+      <path d="M23 5 11 10 2 32 14 38 18 29 16 49 Q34 55 52 49 L50 29 54 38 66 32 57 10 45 5Z" stroke="#0b1d2d" strokeWidth="2" fill={cloth} strokeLinejoin="round" />
+      <path d="M21 5Q34 20 47 5M16 47Q34 53 52 47M3 31L15 36M53 36 65 31" stroke={hem} strokeWidth="6" fill="none" />
+      <path d="M21 8Q34 21 47 8M16 43Q34 49 52 43M5 27L16 32M52 32 63 27" stroke={trim} strokeWidth="2" fill="none" />
+      {winter ? <path d="M6 19 16 23H52L62 19 M15 34H53 M16 28.5l4.5-5 4.5 5-4.5 5z M29 28.5l5-5 5 5-5 5z M43 28.5l4.5-5 4.5 5-4.5 5z" fill="none" stroke={trim} strokeWidth="2" /> :
+        forest ? <path d="M33 15V46M19 29l6 2 5-2M38 29l6 2 5-2" fill="none" stroke={trim} strokeWidth="2" /> :
+        <path d="m34 17 3.5 8 9 1-6.5 6 1.5 8-7.5-4-7.5 4 1.5-8-6.5-6 9-1Z" fill={trim} />}
+    </svg>
+  );
+}
+
+const TAB_ICON: Record<Slot, string> = { body: "🎨", accent: "🖌️", eye: "👁️", head: "🎩", face: "👓", neck: "🧣", back: "🎒", trail: "✨", glimt: "💡", coat: "🧥" };
 const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
 
 /**
@@ -182,28 +199,48 @@ const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
  */
 function Wardrobe({ game, trying, onClose }: { game: Adventure; trying: { current: Look | null }; onClose: () => void }) {
   const p = useProgress();
-  const [slot, setSlot] = useState<Slot>("head");
-  const [pick, setPick] = useState<string | null>(null);
+  const [slot, setSlot] = useState<Slot>("coat");
+  const [closeUp, setCloseUp] = useState(false);
+  const drag = useRef<number | null>(null);
+  // A preview can span several tabs. Only the current item can be purchased.
+  const [preview, setPreview] = useState<Look>({});
+  const changePreview = (id?: string) => {
+    const next = { ...preview };
+    if (id) next[slot] = id;
+    else delete next[slot];
+    trying.current = next;
+    setPreview(next);
+  };
   useEffect(() => { game.mirror(true); return () => { trying.current = null; game.mirror(false); }; }, [game, trying]);
   useEffect(() => { const f = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", f); return () => window.removeEventListener("keydown", f); }, [onClose]);
-  const on = lookOf(p)[slot] ?? null, tried = pick ? itemOf(pick) : undefined;
-  const clear = () => { trying.current = null; setPick(null); };
+  const on = lookOf(p)[slot] ?? null, tried = itemOf(preview[slot]);
   const choose = (it: Item | null) => {
     sfx.pop();
-    if (!it) { clear(); updateProgress((x) => wear(x, slot, null)); return; }
-    if (has(p, it.id)) { clear(); updateProgress((x) => wear(x, slot, on === it.id ? null : it.id)); if (on !== it.id) game.wave(); }
-    else { trying.current = { [slot]: it.id }; setPick(it.id); }
+    if (!it) { changePreview(); updateProgress((x) => wear(x, slot, null)); return; }
+    if (has(p, it.id)) { changePreview(); updateProgress((x) => wear(x, slot, on === it.id && !tried ? null : it.id)); if (on !== it.id) game.wave(); }
+    else changePreview(tried?.id === it.id ? undefined : it.id);
   };
-  const purchase = () => { if (!tried || tried.need || p.coins < tried.price) return; updateProgress((x) => buy(x, tried.id)); clear(); sfx.buy(); game.wave(); };
+  const purchase = () => { if (!tried || tried.need || p.coins < tried.price) return; updateProgress((x) => buy(x, tried.id)); changePreview(); sfx.buy(); game.wave(); };
   return (
     <div className="ward" role="dialog" aria-label="Garderoben" data-testid="wardrobe">
+      <div className="ward-view">
+        <div className="ward-drag" aria-hidden="true"
+          onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); drag.current = e.clientX; }}
+          onPointerMove={e => { if (drag.current !== null) { game.turnMirror((e.clientX - drag.current) * .015); drag.current = e.clientX; } }}
+          onLostPointerCapture={() => { drag.current = null; }} />
+        <div className="ward-turn">
+          <button type="button" aria-label="Snu til venstre" onClick={() => game.turnMirror(-Math.PI / 2)}><RotateCcw /></button>
+          <button type="button" aria-pressed={closeUp} aria-label={closeUp ? "Vis hele figuren" : "Vis nærbilde"} onClick={() => { game.zoomMirror(!closeUp); setCloseUp(!closeUp); }}>{closeUp ? <ZoomOut /> : <ZoomIn />}</button>
+          <button type="button" aria-label="Snu til høyre" onClick={() => game.turnMirror(Math.PI / 2)}><RotateCw /></button>
+        </div>
+      </div>
       <header><h2>Garderoben</h2><span className="ward__who">{(["mike", "fluffy"] as const).map((h) => <button key={h} type="button" aria-pressed={villageHeroOf(p) === h} onClick={() => { sfx.pop(); updateProgress((x) => withVillageHero(x, h)); }}>{h === "mike" ? "Mike" : "Fluffy"}</button>)}</span><span className="adv-pill is-static"><i className="adv-coin" aria-hidden />{p.coins}</span><button type="button" className="adv-round" onClick={onClose} aria-label="Lukk"><X /></button></header>
-      <nav>{SLOTS.map((s) => <button key={s.id} type="button" aria-pressed={slot === s.id} onClick={() => { clear(); setSlot(s.id); }}><span aria-hidden>{TAB_ICON[s.id]}</span>{s.name}</button>)}</nav>
-      <div className="ward__grid">
-        <button type="button" className={`ward-tile${!on && !tried ? " is-on" : ""}`} onClick={() => choose(null)}><span className="ward-icon" aria-hidden>{slot === "body" || slot === "accent" || slot === "eye" || slot === "glimt" ? "↺" : "∅"}</span><b>{slot === "body" || slot === "accent" || slot === "eye" || slot === "glimt" ? "Original" : "Ingen"}</b><small>{!on ? "På" : "Ta av"}</small></button>
+      <nav>{SLOTS.map((s) => <button key={s.id} type="button" aria-pressed={slot === s.id} data-preview={preview[s.id] ? "" : undefined} onClick={() => setSlot(s.id)}><span aria-hidden>{TAB_ICON[s.id]}</span>{s.name}</button>)}</nav>
+      <div key={slot} className={`ward__grid${slot === "coat" ? " ward__grid--coats" : ""}`}>
+        <button type="button" className={`ward-tile${!on && !tried ? " is-on" : ""}`} onClick={() => choose(null)}><span className="ward-icon" aria-hidden>{slot === "body" || slot === "accent" || slot === "eye" || slot === "glimt" ? "↺" : "∅"}</span><b>{slot === "body" || slot === "accent" || slot === "eye" || slot === "glimt" ? "Original" : "Ingen"}</b><small>{!on ? (tried ? "Tilbakestill" : "På") : "Ta av"}</small></button>
         {itemsIn(slot).map((it) => { const mine = has(p, it.id), worn = on === it.id && !tried; return (
           <button key={it.id} type="button" className={`ward-tile${worn ? " is-on" : ""}${tried?.id === it.id ? " is-tried" : ""}${mine ? "" : " is-shop"}`} onClick={() => choose(it)} data-testid={`ward-${it.id}`}>
-            {it.color !== undefined ? <i className="ward-dot" style={{ background: hex(it.color) }} aria-hidden /> : <span className="ward-icon" aria-hidden>{it.icon}</span>}
+            {it.slot === "coat" ? <CoatIcon id={it.id} /> : it.color !== undefined ? <i className="ward-dot" style={{ background: hex(it.color) }} aria-hidden /> : <span className="ward-icon" aria-hidden>{it.icon}</span>}
             <b>{it.name}</b>
             <small>{worn ? "På" : mine ? "Har" : it.need ? "🔒 Finnes i skogen" : <><i className="adv-coin" aria-hidden /> {it.price}</>}</small>
           </button>); })}
@@ -212,7 +249,7 @@ function Wardrobe({ game, trying, onClose }: { game: Adventure; trying: { curren
         {tried && !has(p, tried.id)
           ? tried.need ? <p><b>{tried.name}</b> kan ikke kjøpes. {needText(tried.need)}.</p>
             : <button type="button" className="ward__buy" disabled={p.coins < tried.price} onClick={purchase} data-testid="ward-buy">{p.coins < tried.price ? `Mangler ${tried.price - p.coins} mynter til ${tried.name}` : <>Kjøp {tried.name} · <i className="adv-coin" aria-hidden /> {tried.price}</>}</button>
-          : <p>Trykk på noe for å prøve det. Mynter vinner du ved sjakkbrettet – og å bruke dem senker aldri Elo.</p>}
+          : <p>Prøv flere ting sammen. Du beholder bare det du eier når du lukker garderoben.</p>}
       </footer>
     </div>
   );

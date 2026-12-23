@@ -5,7 +5,7 @@
 // Noen ting kan ikke kjøpes; de må finnes i eventyret (blåklokker, gullspringere, en slått sjef).
 import { adventureOf, findsIn, type AdventureState } from "./adventure";
 
-export type Slot = "body" | "accent" | "eye" | "head" | "face" | "neck" | "back" | "trail" | "glimt";
+export type Slot = "body" | "accent" | "eye" | "head" | "face" | "neck" | "back" | "trail" | "glimt" | "coat";
 export type Need = { bells?: number; gold?: number; world?: number };
 export type Item = { id: string; slot: Slot; name: string; icon: string; price: number; color?: number; need?: Need };
 export type Look = Partial<Record<Slot, string>>;
@@ -15,6 +15,7 @@ export type Closet = { owned: string[]; on: Look };
 export const SLOTS: { id: Slot; name: string; bits: number }[] = [
   { id: "body", name: "Farge", bits: 4 }, { id: "accent", name: "Detaljer", bits: 3 }, { id: "eye", name: "Øyne", bits: 3 }, { id: "head", name: "Hatt", bits: 4 },
   { id: "face", name: "Ansikt", bits: 2 }, { id: "neck", name: "Hals", bits: 2 }, { id: "back", name: "Rygg", bits: 3 }, { id: "trail", name: "Spor", bits: 3 }, { id: "glimt", name: "Glimt", bits: 2 },
+  { id: "coat", name: "Klær", bits: 2 },
 ];
 const c = (slot: Slot, id: string, name: string, color: number, price: number): Item => ({ id, slot, name, icon: "", price, color });
 const i = (slot: Slot, id: string, name: string, icon: string, price: number, need?: Need): Item => ({ id, slot, name, icon, price, ...(need ? { need } : {}) });
@@ -36,6 +37,7 @@ export const WARDROBE: Item[] = [
   i("back", "bladkappe", "Bladkappen", "🍃", 0, { bells: 40 }), i("back", "sekk", "Ryggsekk", "🎒", 120), i("back", "ballong", "Ballong", "🎈", 90), i("back", "vinger", "Vinger", "🦋", 300),
   i("trail", "blader", "Løvspor", "🍂", 80), i("trail", "bobler", "Bobler", "🫧", 100), i("trail", "stjerner", "Stjernestøv", "✨", 150), i("trail", "regnbue", "Regnbuespor", "🌈", 400), i("trail", "gull", "Gullspor", "🌟", 0, { gold: 5 }),
   c("glimt", "kg-bla", "Blå Glimt", 0x6fc8ff, 40), c("glimt", "kg-rosa", "Rosa Glimt", 0xff8ad0, 40), c("glimt", "kg-gronn", "Grønn Glimt", 0x8aff7a, 40),
+  i("coat", "vinter", "Vintergenser", "🧶", 60), i("coat", "skogvakt", "Skogvokterjakke", "🌲", 120), i("coat", "stjernefrakk", "Stjernefrakk", "🌠", 180),
 ];
 const BY = new Map(WARDROBE.map((x) => [x.id, x]));
 export const itemOf = (id: string | undefined | null): Item | undefined => (id ? BY.get(id) : undefined);

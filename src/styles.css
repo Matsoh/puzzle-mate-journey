@@ -649,6 +649,17 @@
 
 /* ─── Garderoben ───────────────────────────────────────────────────────── */
 .ward { position: absolute; z-index: 4; right: max(16px, env(safe-area-inset-right)); top: max(16px, env(safe-area-inset-top)); bottom: max(16px, env(safe-area-inset-bottom)); width: min(430px, 46vw); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr auto; gap: 12px; padding: 18px; border-radius: 26px; background: #0f3536ee; color: #fff6df; box-shadow: 0 24px 70px #0008; pointer-events: auto; animation: adv-pop .28s ease-out both; }
+.ward-view { position: absolute; right: calc(100% + 16px); top: 0; bottom: 0; width: calc(100vw - 100% - 32px); display: grid; grid-template-rows: 1fr auto; justify-items: center; pointer-events: none; }
+.ward-drag { width: 100%; touch-action: none; cursor: grab; pointer-events: auto; }
+.ward-drag:active { cursor: grabbing; }
+.ward-turn { display: flex; gap: 4px; padding: 4px; border: 1px solid #ffefba66; border-radius: 30px; background: #0d1f2ee0; box-shadow: 0 4px 24px #02192838; pointer-events: auto; }
+.ward-turn button { display: grid; place-items: center; color: #fff0be; width: 44px; height: 44px; border-radius: 50%; }
+.ward-turn button[aria-pressed=true], .ward-turn button:hover { color: #422806; background: #ffd16a; }
+.ward-turn svg { width: 21px; height: 21px; }
+@media (max-aspect-ratio: 1/1) {
+  .ward-view { left: 0; right: 0; top: auto; bottom: calc(100% + 5px); width: 100%; height: calc(100dvh - 100% - 26px); }
+  .ward-turn { justify-self: end; flex-direction: column; align-self: center; position: absolute; right: 0; }
+}
 .ward header { display: flex; align-items: center; gap: 10px; } .ward h2 { flex: 1; font-size: 24px; font-weight: 900; letter-spacing: -.02em; } .ward header .adv-pill, .ward header .adv-round { background: #ffffff1c; box-shadow: none; }
 .ward nav { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
 .ward__who { display: inline-flex; padding: 3px; border-radius: 999px; background: #ffffff14; } .ward__who button { padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 750; } .ward__who button[aria-pressed="true"] { background: #fff6df; color: #10393a; }
@@ -662,4 +673,29 @@
 .ward__buy { width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 14px 16px; border-radius: 999px; background: linear-gradient(#ffe48a, #ffc23f); color: #3a2605; font-size: 16px; font-weight: 850; box-shadow: 0 5px 0 #c98416; } .ward__buy:active { translate: 0 4px; box-shadow: 0 1px 0 #c98416; } .ward__buy:disabled { background: #ffffff1f; color: #ffd98a; box-shadow: none; font-size: 14px; font-weight: 700; }
 .adv-menu__toggle svg { display: inline; width: 17px; height: 17px; margin-right: 6px; vertical-align: -3px; }
 @media (max-aspect-ratio: 1/1) { .ward { left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right)); top: auto; width: auto; height: min(50%, 520px); padding: 14px; gap: 9px; border-radius: 22px; } .ward h2 { font-size: 20px; } .ward__grid { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); } }
-@media (max-height: 460px) { .ward { top: 8px; bottom: 8px; padding: 12px; gap: 7px; width: min(400px, 50vw); } .ward nav { grid-template-columns: repeat(9, 1fr); gap: 3px; } .ward nav button { padding: 3px 0; font-size: 0; } .ward nav button span { font-size: 17px; } .ward-tile { padding: 7px 4px 6px; } .ward-icon { font-size: 22px; } .ward-dot { width: 24px; height: 24px; } .ward footer p { display: none; } }
+@media (max-height: 460px) { .ward { top: 8px; bottom: 8px; padding: 12px; gap: 7px; width: min(400px, 50vw); } .ward nav { grid-template-columns: repeat(10, 1fr); gap: 3px; } .ward nav button { padding: 3px 0; font-size: 0; } .ward nav button span { font-size: 17px; } .ward-tile { padding: 7px 4px 6px; } .ward-icon { font-size: 22px; } .ward-dot { width: 24px; height: 24px; } .ward footer p { display: none; } }
+
+.ward nav button[data-preview] { position: relative; }
+.ward nav button[data-preview]::after { content: ""; position: absolute; top: 5px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: #88ffd9; box-shadow: 0 0 0 1px #133c37; }
+.ward-coat { width: 60px; height: 50px; filter: drop-shadow(0 3px 3px #00121b52); }
+.ward__grid--coats { grid-template-columns: repeat(2, minmax(0,1fr)); }
+.ward-tile { min-width: 0; overflow-wrap: anywhere; }
+.ward-tile b { max-width: 100%; }
+@media (max-aspect-ratio: 1/1), (max-height: 550px) {
+  .ward__grid--coats .ward-tile { padding: 7px; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 5px; text-align: left; align-items: center; }
+  .ward__grid--coats .ward-icon, .ward-coat { grid-row: span 2; width: 34px; height: 31px; text-align: center; }
+  .ward__grid--coats .ward-tile b { font-size: 12px; }
+  .ward__grid--coats .ward-tile small { justify-self: start; }
+  .ward header { gap: 5px; }
+  .ward .adv-round { flex-shrink: 0; width: 36px; height: 36px; }
+  .ward__who button { padding: 6px 9px; }
+  .ward .adv-pill { padding-inline: 9px; }
+  .ward footer p { font-size: 12px; }
+}
+@media (max-width: 374px), (max-height: 460px) and (max-width: 760px) {
+  .ward h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ward header { justify-content: space-between; }
+  .ward__grid--coats .ward-tile { grid-template-columns: 1fr; }
+  .ward__grid--coats .ward-tile small { justify-self: center; }
+  .ward__grid--coats .ward-icon, .ward-coat { display: none; }
+}

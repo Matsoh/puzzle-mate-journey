@@ -52,7 +52,17 @@ export function WorldMount({ active, act, onFail }: { active: boolean; act: (id:
     const port = villagePort(getProgress, save, (key) => {
       if (Object.hasOwn(destinations, key)) void navigate({ to: destinations[key] });
     });
+    let renderGear: typeof import("@/adventure/scene/town-wear").townOutfit | undefined;
+    let requested = false;
     el.goblinVillage = {
+      look: () => lookCode(lookOf(getProgress())),
+      outfit: (kind: unknown, code: number) => {
+        if (!requested) {
+          requested = true;
+          void import("@/adventure/scene/town-wear").then(m => { if (alive) renderGear = m.townOutfit; }).catch(() => { renderGear = () => []; });
+        }
+        return renderGear?.(kind === "fluffy" ? "fluffy" : "mike", code);
+      },
       ...port,
       profile,
       /** Everything the world shows that comes from the game's rules (see src/lib/world-game.ts). */

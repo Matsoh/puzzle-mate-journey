@@ -7,19 +7,19 @@ import type { MonsterMesh } from "@/lib/monster-mesh";
 import { recolor, type Look } from "@/lib/wardrobe";
 import { FEEL, ease, wrap } from "../controller";
 import { Figure, feltPaint } from "./figure";
-import { gear, gearPaint, glassPaint, type Anchor } from "./wear";
+import { anchors, gearAnchor, gearSlots, gear, gearPaint, glassPaint, type Anchor } from "./wear";
 
 export type HeroLook = { boots: boolean; crown: boolean; cloak: boolean; style?: Look };
 export type HeroMotion = { vx: number; vz: number; vy: number; face: number; grounded: boolean; jumping: number; lifted: boolean; air: number };
-const TAU = Math.PI * 2, SLOTS = ["head", "face", "neck", "back"] as const;
-type Worn = { id: string; at: Anchor; meshes: THREE.Mesh[] };
+const TAU = Math.PI * 2;
+type Worn = { id: string; at: Anchor; sockets: Anchor[]; meshes: THREE.Mesh[] };
 
 export class HeroRig {
   readonly group = new THREE.Group();
   readonly figure: Figure;
   private readonly body = new THREE.Group();
   private readonly worn = new Map<string, Worn>();
-  private readonly A: Record<Anchor, THREE.Matrix4> = { head: new THREE.Matrix4(), face: new THREE.Matrix4(), neck: new THREE.Matrix4(), back: new THREE.Matrix4(), body: new THREE.Matrix4() };
+  private readonly A: Record<Anchor, THREE.Matrix4> = { head: new THREE.Matrix4(), face: new THREE.Matrix4(), neck: new THREE.Matrix4(), back: new THREE.Matrix4(), body: new THREE.Matrix4(), left: new THREE.Matrix4(), right: new THREE.Matrix4() };
   private tint = "std";
   private stride = 0; private run = 0; private lean = 0; private roll = 0; private face = 0; private stretch = 1; private pull = 0; private spin = 0; private flip = 0; private wasUp = false; private fly = 0;
   private still = 0; private gx = 0; private gy = 0;
@@ -43,13 +43,21 @@ export class HeroRig {
   private dress(st: Look) {
     const key = `${st.body ?? ""}|${st.accent ?? ""}|${st.eye ?? ""}`;
     if (key !== this.tint) { this.tint = key; this.figure.recolor((j, r, g, b) => recolor(this.kind, j, r, g, b, st)); }
-    for (const slot of SLOTS) {
+    for (const slot of gearSlots) {
       const id = st[slot] ?? "", now = this.worn.get(slot);
       if ((now?.id ?? "") === id) continue;
       if (now) { for (const m of now.meshes) this.body.remove(m); this.worn.delete(slot); }
       const g = id ? gear(id, this.kind) : null; if (!g) continue;
-      this.worn.set(slot, { id, at: g.at, meshes: g.parts.map((geo, i) => { const m = new THREE.Mesh(geo, i === g.glass ? glassPaint() : gearPaint()); m.castShadow = i !== g.glass; m.renderOrder = i === g.glass ? 3 : 0; m.matrixAutoUpdate = false; m.frustumCulled = false; this.body.add(m); return m; }) });
+      this.worn.set(slot, { id, at: g.at, sockets: g.parts.map((_,i) => gearAnchor(g,i)), meshes: g.parts.map((geo, i) => { const m = new THREE.Mesh(geo, i === g.glass ? glassPaint() : gearPaint()); m.castShadow = i !== g.glass; m.renderOrder = i === g.glass ? 3 : 0; m.matrixAutoUpdate = false; m.frustumCulled = false; this.body.add(m); return m; }) });
     }
+  }
+
+  private sockets(parent: THREE.Matrix4) {
+    const a = anchors[this.kind], { head, face, neck, back, body } = this.A;
+    head.multiplyMatrices(parent, L.makeTranslation(...a.head));
+    face.multiplyMatrices(parent, L.makeTranslation(...a.face));
+    neck.multiplyMatrices(body, L.makeTranslation(...a.neck));
+    back.multiplyMatrices(body, L.makeTranslation(...a.back));
   }
 
   update(m: HeroMotion, t: number, dt: number, look: HeroLook) {
@@ -95,8 +103,7 @@ export class HeroRig {
         f.joint(k > 0 ? 5 : 4, k * (0.294 + 0.05 * sit), 0.294 + lift, fz, k * 0.25 * sit, swing, 0, boot ? 0 : 1); f.joint(k > 0 ? 7 : 6, k * (0.294 + 0.05 * sit), 0.294 + lift, fz, k * 0.25 * sit, swing, 0, boot ? 1 : 0);
       }
       A.body.compose(P.set(x, y, 0), Q.setFromEuler(E.set(pitch, 0, roll, "YXZ")), S.set(1, 1, 1));
-      A.head.multiplyMatrices(A.body, L.makeTranslation(0, 1.44, 0)); A.face.multiplyMatrices(A.body, L.makeTranslation(-0.08, 1.08, 0.45));
-      A.neck.multiplyMatrices(A.body, L.makeTranslation(0, 0.33, 0)); A.back.multiplyMatrices(A.body, L.makeTranslation(0, 0.86, -0.37));
+      this.sockets(A.body);
     } else {
       const y = bob + hop - 0.1 * sit, pitch = 0.06 * r + this.lean * 0.8 - 0.26 * sit, roll = this.roll + s * 0.05 * r;
       const hp = -this.lean * 0.45 + 0.04 * Math.sin(t * 2.2) + 0.2 * sit - this.gy * 0.4 + 0.38 * doze, hy = 0.1 * Math.sin(t * 1.7) * (1 - r) * (1 - Math.abs(this.gx)) + this.gx * 0.6, headY = y + 1.209 - 0.03 * sit, headZ = 0.054 + pitch * 0.9;
@@ -107,6 +114,9 @@ export class HeroRig {
         const flick = Math.pow(Math.max(0, Math.sin(t * 1.96 + k * 1.3)), 25);
         f.fromMatrix(k > 0 ? 5 : 4, N.multiplyMatrices(M, L.compose(P.set(k * 0.327, 0.247, 0.005), Q.setFromEuler(E.set(0.13 * flick - 0.3 * tuck - 0.25 * doze, k * (0.1 + 0.18 * flick), 0, "YXZ")), S.set(1, 1, 1))));
         f.joint(k > 0 ? 7 : 6, k * 0.298, y + 0.834, 0.03 + 0.08 * sit, 0, -0.24 - k * s * 1.05 * r - tuck * 1.5 - (k > 0 && this.wave > 0 ? 2.1 + wv * 0.4 : 0) + 0.3 * sit, k * tuck * 0.5);
+        const off = (k > 0 ? 7 : 6) * 12;
+        const e = (k > 0 ? A.right : A.left).elements;
+        for (let row = 0; row < 3; row++) for (let col = 0; col < 4; col++) e[4 * col + row] = f.pose[off + 4 * row + col]!;
         const swing = k * s * 0.95 * r - tuck * (0.5 + 0.35 * k) - 1.05 * sit, lift = Math.max(0, k * c) * 0.17 * r + tuck * 0.1, fz = k * s * 0.24 * r + 0.2 * sit;
         f.joint(k > 0 ? 9 : 8, k * (0.186 + 0.06 * sit), 0.299 + lift - 0.06 * sit, fz, k * 0.3 * sit, swing, 0, boot ? 0 : 1); f.joint(k > 0 ? 12 : 11, k * (0.186 + 0.06 * sit), 0.155 + lift, fz + 0.05, k * 0.3 * sit, swing * 0.7, 0, boot ? 0.95 : 0);
       }
@@ -114,8 +124,7 @@ export class HeroRig {
       f.fromMatrix(13, crown ? N.multiplyMatrices(M, L.compose(P.set(0, 0.388 - 1.505 * 0.77, 0), Q.identity(), S.set(0.77, 0.77, 0.77))) : ZERO);
       f.joint(14, 0, y + 0.062, 0, 0, pitch + 0.05 * Math.sin(t * 5) + this.run * 0.24, 0, cape ? 0.686 : 0);
       A.body.compose(P.set(0, y, 0), Q.setFromEuler(E.set(pitch, 0, roll, "YXZ")), S.set(1, 1, 1));
-      A.head.multiplyMatrices(M, L.makeTranslation(0, 0.34, 0.02)); A.face.multiplyMatrices(M, L.makeTranslation(0, 0.02, 0.47));
-      A.neck.multiplyMatrices(A.body, L.makeTranslation(0, 0.9, 0.02)); A.back.multiplyMatrices(A.body, L.makeTranslation(0, 0.62, -0.3));
+      this.sockets(M);
     }
     f.commit();
     // Tingene følger kroppen. Vingene slår, og ballongen henger etter når han løper.
@@ -127,7 +136,8 @@ export class HeroRig {
         const len = P.length(); Q.setFromUnitVectors(UP, V.copy(P).normalize());
         w.meshes[1]!.matrix.multiplyMatrices(at, L.compose(V.set(0, 0, 0), Q, S.set(1, len, 1)));
         w.meshes[0]!.matrix.multiplyMatrices(at, L.compose(P, Q.setFromEuler(E.set(-0.25 * this.run, 0, Math.sin(t * 1.3) * 0.1)), S.set(1, 1, 1)));
-      } else for (const mesh of w.meshes) mesh.matrix.copy(at);
+      } else w.meshes.forEach((mesh,i) => mesh.matrix.copy(A[w.sockets[i]!]));
+
     }
   }
   dispose() { this.figure.dispose(); }

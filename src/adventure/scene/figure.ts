@@ -103,5 +103,23 @@ export class Figure {
 }
 const E = new THREE.Euler(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), M = new THREE.Matrix4();
 /** Heltene er sydd av filt og plysj: matt, lodden i kanten, og med fibre man ser på nært hold. */
-export const feltPaint = () => paint({ standard: true, roughness: 0.92 }, { glow: true, rim: 1.35, fill: 0.47, vertexHead: "varying vec3 vBind;", vertex: "vBind=position;", fragmentHead: `varying vec3 vBind; ${NOISE}`, color: "float fz=vnoise(vBind.xy*44.+vBind.z*19.)*.55+vnoise(vBind.zy*97.+3.)*.45; float fuzz=pow(1.-clamp(dot(normalize(vNormal),normalize(vViewPosition)),0.,1.),2.); diffuseColor.rgb=diffuseColor.rgb*(.79+.43*fz)+vec3(.043,.06,.095)*fuzz*(.6+fz);" });
+export const feltPaint = () => paint({ standard: true, roughness: 0.9 }, {
+  glow: true, rim: 1.1, fill: 0.45, vertexHead: "varying vec3 vBind;", vertex: "vBind=position;",
+  fragmentHead: `varying vec3 vBind; ${NOISE}`,
+  color: `
+    vec3 V=normalize(vViewPosition),N=normalize(vNormal);
+    float fringe=pow(1.-clamp(dot(N,V),0.,1.),2.);
+    if(vGlow>.002 && vGlow<.006){
+      vec3 R=reflect(-V,N);
+      float windowLight=pow(max(0.,dot(R,normalize(vec3(-.29,.6,.8)))),52.);
+      diffuseColor.rgb*=1.17-.32*N.y;
+      diffuseColor.rgb+=vec3(.045,.095,.18)*smoothstep(.2,.96,R.y)+vec3(.7,.83,1.)*windowLight;
+    }else if(vGlow<.002){
+      vec2 uv=vec2(vBind.x+.64*vBind.z,vBind.y+.24*vBind.x);
+      float nap=vnoise(uv*vec2(211.,87.))*.56+vnoise(uv.yx*vec2(59.,143.))*.44;
+      float fibre=vnoise(uv*vec2(415.,132.)+nap*2.);
+      diffuseColor.rgb*=.69+.42*nap+.20*fibre;
+      diffuseColor.rgb+=vec3(.074,.086,.13)*fringe*(.4+nap+fibre*.55);
+    }`,
+});
 export const figurePaint = () => paint({ standard: true, roughness: 0.62 }, { glow: true, rim: 0.9, fill: 0.32 });

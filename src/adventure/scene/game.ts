@@ -17,6 +17,7 @@ import type { LastResult, Spot } from "../session";
 import { Music, sfx } from "../sound";
 import { Figure } from "./figure";
 import { buildForest, star, type Forest } from "./forest";
+import { FittingRoom } from "./fitting-room";
 import { HeroRig, type HeroLook } from "./hero";
 import { Life, type LifeEvent } from "./life";
 import { at, cells, instanced, knightGeometry, merge, mixed, paint, pieceGeometry, shared, tint } from "./kit";
@@ -193,7 +194,7 @@ export class Adventure {
     const f = this.port.finds(); this.set({ bells: f.bells.size, gold: f.gold.size });
     this.bellAt.forEach((b, i) => { if (f.bells.has(i) && !b.gone) b.gone = 1; });
     for (const g of this.golds) if (f.gold.has(g.id) && !g.taken) g.taken = 1;
-    const h = this.port.hero(); if (h.kind !== this.body.kind) { this.scene.remove(this.body.group); this.body.dispose(); this.body = new HeroRig(this.heroes[h.kind], h.kind); this.scene.add(this.body.group); this.fx.burst(26, this.hero.x, this.hero.y + 0.8, this.hero.z, 3, { kind: 2, color: 0xffd65c, size: 0.4 }); }
+    const h = this.port.hero(); if (h.kind !== this.body.kind) { this.body.group.removeFromParent(); this.body.dispose(); this.body = new HeroRig(this.heroes[h.kind], h.kind); (this.room?.scene ?? this.scene).add(this.body.group); this.fx.burst(26, this.hero.x, this.hero.y + 0.8, this.hero.z, 3, { kind: 2, color: 0xffd65c, size: 0.4 }); }
     if (!this.pending?.first && !this.holding) this.setOpen(openGates(this.stars()));
   }
   private setOpen(open: Set<string>) { this.open = open; this.ground.setGates(open); }
@@ -209,7 +210,7 @@ export class Adventure {
   private gone = false;
   dispose() {
     this.gone = true;
-    cancelAnimationFrame(this.raf); this.paused = true; this.watch.disconnect(); this.input.dispose(); this.post.dispose();
+    cancelAnimationFrame(this.raf); this.paused = true; this.watch.disconnect(); this.input.dispose(); this.post.dispose(); this.mirror(false); this.body.dispose();
     this.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh || (o as THREE.Points).isPoints) { m.geometry.dispose(); for (const x of Array.isArray(m.material) ? m.material : [m.material]) x.dispose(); } });
     cells.length = 0; this.gl.dispose(); this.gl.forceContextLoss(); this.host.replaceChildren();
   }
@@ -234,7 +235,7 @@ export class Adventure {
     this.gl.setPixelRatio(1); this.gl.setSize(Math.round(w * ratio), Math.round(h * ratio), false);
     this.post.size(Math.round(w * ratio), Math.round(h * ratio), q.samples, q.bloom);
     if (this.sun.shadow.mapSize.x !== q.shadow) { this.sun.shadow.mapSize.set(q.shadow, q.shadow); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
-    this.camera.aspect = w / h; this.camera.fov = w < h ? 64 : 52; this.camera.updateProjectionMatrix(); this.fx.scale.value = (h * ratio) / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
+    this.camera.aspect = w / h; this.camera.fov = w <= h ? 64 : 52; this.camera.updateProjectionMatrix(); this.fx.scale.value = (h * ratio) / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
   }
   private frame = (now: number) => {
     if (this.paused || this.lost) return;
@@ -247,6 +248,11 @@ export class Adventure {
   /** Én tegning av verden slik den står. */
   draw() {
     const h = this.hero, e = this.camera.position; shared.uTime.value = this.t; shared.uHero.value.set(h.x, h.y, h.z);
+    if (this.room) {
+      this.gl.info.reset();
+      this.room.draw(this.body.group, this.post, this.host.clientWidth, this.host.clientHeight, this.t, this.closeUp);
+      return;
+    }
     this.grass.update((e.x + h.x) / 2, (e.z + h.z) / 2, QUALITY[this.quality]!.grass);
     for (const c of cells) c.mesh.visible = Math.hypot(c.x - e.x, c.z - e.z) - c.r < c.far;
     // Skyggekartet følger helten i hele teksler, så kantene ikke kryper.
@@ -278,10 +284,11 @@ export class Adventure {
     this.stepped += dt;
     const look = this.port.hero().look;
     this.body.group.position.set(h.x, h.y + (this.board ? 1.02 : 0), h.z);
-    this.body.rest = !busy && !this.board; this.body.gaze = this.gazeAt();
+    this.body.rest = !busy && !this.board; this.body.gaze = this.mirrorOn ? null : this.gazeAt();
     if (this.body.doze > 0.6 && Math.random() < dt * 0.7) this.fx.add({ x: h.x + 0.3, y: h.y + 1.5, z: h.z, vx: 0.25, vy: 0.55, size: 0.32, life: 2.2, kind: 0, color: 0xcfe2ff, drag: 0.1 });
     const glim = colorOf(look.style?.glimt) ?? 0xffd65c; if (glim !== this.glimHex) { this.glimHex = glim; (this.glimBody.material as THREE.MeshLambertMaterial).color.setHex(glim); }
-    this.body.update(this.board ? { vx: 0, vz: 0, vy: 0, face: h.face, grounded: true, jumping: 0, lifted: false, air: 0 } : { vx: h.vx, vz: h.vz, vy: h.vy, face: h.face, grounded: h.grounded, jumping: h.jumping, lifted: h.lifted, air: h.air }, this.t, dt, look);
+    if (this.mirrorOn) this.turnNow += (this.turnTo - this.turnNow) * (this.port.reduced ? 1 : ease(13, dt));
+    this.body.update(this.board || this.room ? { vx: 0, vz: 0, vy: 0, face: this.room ? this.turnNow : h.face, grounded: true, jumping: 0, lifted: false, air: 0 } : { vx: h.vx, vz: h.vz, vy: h.vy, face: h.face, grounded: h.grounded, jumping: h.jumping, lifted: h.lifted, air: h.air }, this.t, dt, look);
     this.fx.update(dt); this.labels(dt);
     this.music.mood = areaAt(h.x, h.z).id === "ruin" ? 1 : 0; this.music.update(!this.paused);
     if (this.t - this.asked > 0.1) { this.asked = this.t; const p = this.port.hero(); this.port.me({ zone: 0, x: h.x, y: h.y, z: h.z, face: h.face, moving: Math.hypot(h.vx, h.vz) > 0.4, hero: p.kind, boots: p.look.boots, crown: p.look.crown, cloak: p.look.cloak, lantern: false }); }
@@ -341,14 +348,34 @@ export class Adventure {
     if (Math.hypot(h.vx, h.vz) > 0.3) { this.glances = this.t + 2.5; return null; }
     return (this.t - this.glances) % 6 < 2.2 ? this.camera.position : null;
   }
-  private mirrorOn = false;
-  /** Garderoben: kameraet stiller seg foran helten, som et speil. */
+  private room: FittingRoom | null = null;
+  private get mirrorOn() { return !!this.room; }
+  private turnTo = 0;
+  private turnNow = 0;
+  private closeUp = false;
+  /** Drei bare modellen i speilet. Spilleren og vennene beholder den samme retningen. */
+  turnMirror(angle: number) {
+    if (this.mirrorOn) this.turnTo += angle;
+  }
+  zoomMirror(on: boolean) { this.closeUp = on; }
+
   mirror(on: boolean) {
-    if (on === this.mirrorOn) return; this.mirrorOn = on; this.leaveBoard();
-    if (!on) { this.shot = null; return; }
-    const h = this.hero, a = this.freeView(h.face, 4.4), wide = this.camera.aspect > 1, sx = Math.cos(a), sz = -Math.sin(a), off = wide ? 1.15 : 0;
-    h.face = a; h.vx = h.vz = 0;
-    this.shot = { px: h.x + Math.sin(a) * (wide ? 4 : 4.8), py: h.y + 1.35, pz: h.z + Math.cos(a) * (wide ? 4 : 4.8), lx: h.x + sx * off, ly: h.y + (wide ? 0.95 : 0.2), lz: h.z + sz * off };
+    if (on === this.mirrorOn) return;
+    this.turnNow = this.turnTo = 0;
+    this.closeUp = false;
+    this.tags.hidden = on;
+    if (on) {
+      this.leaveBoard();
+      this.room = new FittingRoom(this.port.reduced);
+      this.room.scene.add(this.body.group);
+      this.hero.vx = this.hero.vz = 0;
+    } else {
+      this.scene.add(this.body.group);
+      this.body.group.position.set(this.hero.x, this.hero.y, this.hero.z);
+      this.body.group.rotation.y = this.hero.face;
+      this.room?.dispose();
+      this.room = null;
+    }
   }
 
   /** Lander han på hodet til en skapning, spretter han videre – og den ler av det. */

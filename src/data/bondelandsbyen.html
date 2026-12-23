@@ -864,8 +864,13 @@ vec3 village(vec3 v,float d,vec3 n,float lit){
  rgb+=(.16+col)*light.b*vec3(.055,.61,.82);
  rgb+=edge*vec3(.15,.215,.32)*(.27+.66*lit)*up;
  if(K==9){
-  float plush=texNoise((localP.xy+localP.z*.53)*219.);
-  rgb=(.76*C+.43*rgb)*(.936+.123*plush)+vec3(.27,.39,.53)*edge*.63;
+  vec2 fibre=vec2(localP.x+.64*localP.z,localP.y+.26*localP.x);
+  float nap=texNoise(fibre*vec2(280.,109.))+.6*texNoise(fibre.yx*vec2(67.,133.));
+  rgb=(.59*C+.64*rgb)*(.84+.21*nap)+vec3(.29,.37,.51)*edge*(.43+.46*nap);
+ }else if(K==26){
+  vec3 r=reflect(v,n);
+  rgb=C*(.98-.22*n.y)+vec3(.27,.47,.68)*smoothstep(.18,.93,r.y)*.4+vec3(.42,.56,.72)*edge;
+  rgb+=vec3(1.,.94,.85)*pow(max(0.,dot(r,normalize(vec3(-.3,.62,.7)))),44.);
  }else if(K==7||K==16){
   vec3 r=reflect(v,n);
   float copper=pow(max(0.,dot(r,normalize(vec3(.43,.68,.4)))),19.);
@@ -1332,38 +1337,89 @@ function owl(){
 
 // Mike is a hand-sewn cushion. Keep his slightly off-centre eye and crooked grin.
 const olive=0x277446,thread=0xf2ecd6,ink=0x0b2a22,tipRed=0xec4645;
-function mike(){
- let sp=(v,p)=>Math.sign(v)*pow(abs(v),p);
- const point=(lat,a)=>{
-  let y=sp(sin(lat),.42),r=sp(cos(lat),.42),u=sp(sin(a),.61),z=sp(cos(a),.71);
-  return [.503*u*r*(1-.038*y*y)+.009*y,.875+.656*y,.324*z*r];
+// Soft toy panels. Smooth normals are shared with the exported heroes, as are
+// the short, tapered fibres that catch the light around the silhouette.
+const softPow=(x,p)=>Math.sign(x)*pow(abs(x),p);
+function plush(x,y,z,w,h,d,c,n=24,rows=14,e=1,material=9,hair=0){
+ const pos=(u,a)=>{
+  const r=softPow(cos(a),e),X=softPow(sin(u),e)*r,Y=softPow(sin(a),e),Z=softPow(cos(u),e)*r;
+  const m=2/e-1,N=norm([softPow(X,m)/w,softPow(Y,m)/h,softPow(Z,m)/d]);
+  return [[x+w*X,y+h*Y,z+d*Z],N,shade(c,.96+.075*Y+.025*Z)]
  };
- for(let j=0;j<20;j++){
-  const a=-TAU/4+j*TAU/40,b=a+TAU/40;
-  for(let i=0;i<36;i++){
-   let u=i*TAU/36,v=(i+1)*TAU/36;
-   quad(point(a,u),point(a,v),point(b,v),point(b,u),shade(olive,1+.084*sin(a)),9);
+ let row;
+ for(let j=0;j<=rows;j++){
+  const line=Array.from({length:n},(_,i)=>pos(i*TAU/n,(j/rows-.5)*Math.PI));
+  if(row)for(let i=0;i<n;i++){
+   const k=(i+1)%n;
+   if(j>1)for(const v of [row[i],row[k],line[i]])vert(...v,material);
+   if(j<rows)for(const v of [line[i],row[k],line[k]])vert(...v,material)
   }
+  row=line
  }
+ // Local sequence, independent of the positions of trees and villagers.
+ let r=0x125a31;const next=()=>((r=Math.imul(r,1664525)+1013904223>>>0)/4294967296);
+ for(let i=0;i<hair;i++){
+  const [p,N,col]=pos(TAU*next(),Math.asin(2*next()-1));
+  if(N[2]>.64)continue;
+  const t=norm(cross(N,[.06,1,.02])),v=cross(N,t),l=(.014+.026*next())*min(1,w*3.2);
+  const root=add(p,mul(N,-.003)),tip=add(p,add(mul(N,l*(.27+.32*next())),add(mul(v,l),mul(t,l*(next()-.5)))));
+  const hue=mul(col,.9+.31*next());
+  for(const [u,q] of [[-.33,root],[.33,root],[0,tip]])vert(add(q,mul(t,l*u)),norm(add(N,mul(t,u))),hue,9);
+ }
+}
+// Domed glass eyes with radial iris fibres, a dark outer rim and paired window reflections.
+function iris(x,y,z,rx,ry,d,blue){
+ const bands=blue?[0x204b85,0x6ca9ff,0x499aff,0x81e4ff,0x29639c]:[0x663410,0xf2a64d,0xe6a038,0xffcf6f,0x944410];
+ const N=64;
+ const ring=(i,r,k)=>{
+  const a=i/N*TAU,dx=sin(a),dy=cos(a),q=(.99+.13*cos(i*37)+.08*sin(i*1.72))*(1-.19*dy);
+  const rgb=color(bands[k]).map((v,j)=>min(1,max(j===(blue?2:0)&&k>0&&k<4?(blue?.65:.74):0,v*q)));
+  return [[x+rx*r*dx,y+ry*r*dy,z+d*(1-r*r)],norm([.5*r*dx,.5*r*dy,1]),rgb]
+ };
+ const rad=[1,.92,.77,blue?.56:.68,blue?.33:.53];
+ for(let j=0;j<4;j++)for(let i=0;i<N;i++){
+  let a=ring(i,rad[j],j),b=ring((i+1)%N,rad[j],j),c=ring((i+1)%N,rad[j+1],j+1),e=ring(i,rad[j+1],j+1);
+  for(const v of [a,c,b,a,e,c])vert(...v,26)
+ }
+}
+function brightEye(x,y,z,r,h,d){
+ plush(x,y,z,r,h,d,0x0d1221,28,14,1,26);
+ const gleam=(u,v,a,b,col)=>plush(x+r*u,y+h*v,z+d*sqrt(1-u*u-v*v),r*a,h*b,.007,col,14,9,1,3);
+ gleam(-.33,.4,.243,.221,0xfffdf5);gleam(.43,-.27,.105,.093,0xb8ecff);
+ gleam(-.04,.59,.061,.056,0xffffff)
+}
+
+function mike(){
+ plush(0,.875,0,.506,.656,.33,olive,44,28,.55,9,1950);
  for(let s of [-1,1]){
-  // Ear panels and pink running stitches on both sides.
-  const ear=s<0?0xce3438:tipRed;
-  for(let j of [-1,1]){
-   let a=[s*.125,1.44,.091*j],b=[s*.473,1.39,.073*j],p=[s*.392,1.799,.007];
-   tri(a,b,p,ear,9,[.12*s,.23,j]);
-   quad(a,b,[s*.396,1.692,.048*j],[s*.36,1.751,.04*j],shade(ear,1.06),9,[.12*s,.27,j]);
-   for(let i=0;i<4;i++){
-    let x=.226+i*.041,y=1.478+.052*i;
-    tube([s*x,y,j*(.099-i*.016)],[s*(x+.028),y+.031,j*(.096-i*.016)],.009,.009,0xffac96,5,7);
+  // Folded felt ears, bound on both sides with a line of peach blanket stitches.
+  const ear=s<0?0xd53638:tipRed;
+  const edge=[[.155,1.43],[.226,1.551],[.34,1.742],[.377,1.793],[.397,1.8],[.422,1.778],[.47,1.532],[.466,1.39]];
+  for(const side of [-1,1]){
+   const pt=(i,h=1,z=0)=>[s*mix(.345,edge[i][0],h),mix(1.549,edge[i][1],h),side*(.103-(edge[i][1]-1.39)*.17+z)];
+   for(let i=0;i<edge.length;i++){
+    const k=(i+1)%edge.length;
+    quad(pt(i,1,-.012),pt(k,1,-.012),pt(k,.78,.012),pt(i,.78,.012),shade(ear,.86),9,[s*.18,.33,side]);
+    tri([s*.345,1.549,side*.106],pt(i,.78,.012),pt(k,.78,.012),shade(ear,1.12),9,[s*.13,.15,side]);
+    if(side===1){
+     const face=pt(i,1,-.012),end=pt(k,1,-.012);
+     quad(face,end,[end[0],end[1],-end[2]],[face[0],face[1],-face[2]],ear,9,norm([s*(edge[i][0]-.32),edge[i][1]-1.55,0]))
+    }
    }
-   let v=[s*.473,1.39,-.073*j];
-   tri(b,p,v,ear,9,[s,.3,0]);tri(a,p,[s*.125,1.44,-.091*j],ear,9,[-s,.25,0]);
+   for(let i=0;i<5;i++){
+    const stitch=(a)=>[s*(.242+.033*a),1.483+.048*a,side*(.097-.008*a)];
+    tube(stitch(i),stitch(i+.58),.007,.007,0xffc59e,6,9)
+   }
   }
+  // Follow the superellipse along both edges, even where the toe rounds off.
   for(let i=0;i<15;i++){
-   let y=.31+i*.08,x=s*(.476-.06*pow(abs(y-.87)*1.64,4));
-   tube([x,y,.124],[x-s*.058,y+.011,.235],.011,.011,ink,5,7);
-   tube([x,y,-.124],[x-s*.058,y+.011,-.235],.011,.011,ink,5,7);
-   tube([x,y,-.045],[x,y+.048,-.045],.013,.013,ink,5,7);
+   const y=.355+i*.073;
+   const seam=(yy,z)=>{
+    const f=pow(max(.002,1-pow(abs(yy-.875)/.656,3.636)-pow(abs(z)/.33,3.636)),.275);
+    return [s*(.506*f+.004),yy,z]
+   };
+   for(const k of [-1,1])chain([[...seam(y,.121*k),.007],[...seam(y+.005,.172*k),.007],[...seam(y+.017,.208*k),.007]],ink,5,9);
+   tube(seam(y,-.039),seam(y+.042,-.039),.007,.007,ink,5,9)
   }
  }
  // Cream felt patch follows the curvature of the belly.
@@ -1376,31 +1432,40 @@ function mike(){
  for(let u of [.055,.945])for(let i=0;i<2;i++)tube(smile(u,.19+.37*i,.021),smile(u,.424+.37*i,.021),.011,.011,ink,6,7);
  // A stitched star on his back is also visible during the walk.
  for(let j=0;j<10;j++){
-  let p=k=>[sin(k*TAU/10)*(k%2?.11:.233),.89+cos(k*TAU/10)*(k%2?.11:.233),-.335];
+  let p=k=>[sin(k*TAU/10)*(k%2?.11:.233),.89+cos(k*TAU/10)*(k%2?.11:.233),-.341];
   tri([0,.89,-.364],p(j),p(j+1),j%2?0xffce55:0xffa93b,7,[0,0,-1]);
   tube(p(j),p(j+1),.008,.008,0xffefbc,4,7)
  }
  for(let j=0;j<24;j++){
-  let p=k=>[.287*sin(k*TAU/24),.89+.287*cos(k*TAU/24),-.31+.014*sin(k*TAU/24)**2];
+  let p=k=>[.287*sin(k*TAU/24),.89+.287*cos(k*TAU/24),-.339+.011*sin(k*TAU/24)**2];
   tube(p(j),p(j+.55),.009,.009,0xffd67b,5,7);
  }
- batch('mike');
- blob(-.077,1.078,.307,.262,.267,.10,thread,22,7);
- blob(-.077,1.078,.378,.198,.199,.059,0x68a6ea,22,7);
- for(let j=0;j<16;j++){
-  let p=k=>[-.077+.154*sin(k*TAU/16),1.078+.156*cos(k*TAU/16),.418];
-  tube(p(j),p(j+.61),.008,.008,0xdaeeff,5,7)
+ // A stitched binding under the eye, and little freckles across the cheek.
+ for(let j=0;j<40;j++){
+  const pt=i=>[-.077+.279*sin(i*TAU/40),1.078+.282*cos(i*TAU/40),.337-.036*pow(abs(sin(i*TAU/40)-.23),3)];
+  tube(pt(j),pt(j+.56),.006,.006,0x9fc68a,5,9)
  }
+ for(const [x,y,r] of [[.287,.91,.018],[.35,.958,.014],[.31,.988,.012],[-.346,.884,.011],[-.39,.932,.013]]){
+  plush(x,y,.334-.026*pow(abs(x)/.36,4),r,r,.006,0xaae189,8,5)
+ }
+ batch('mike');
+ plush(-.077,1.078,.306,.264,.268,.103,thread,36,20);
+ plush(-.077,1.078,.38,.21,.21,.048,0x19405a,32,14,1,26);
+ iris(-.077,1.078,.407,.198,.2,.042,true);
  batch('eye');
- blob(-.067,1.068,.428,.094,.098,.036,0x0e1922,16,7);
- blob(-.101,1.113,.459,.029,.029,.009,0xffffff,9,3);
- blob(-.027,1.031,.463,.012,.012,.005,0xb6e8ff,6,3);
+ brightEye(-.077,1.078,.445,.109,.115,.044);
  batch('pupil');
  chain([[-.285,1.06,.293,.016],[-.164,1.12,.343,.022],[-.074,1.14,.348,.022],[.019,1.12,.343,.022],[.122,1.06,.331,.016]],thread,6,7);
  batch('blink');
  for(let s of [-1,1]){
-  blob(0,-.115,.039,.124,.175,.164,0x67382b,11,9);
-  blob(0,-.206,.062,.128,.089,.18,0x5d3221,9,9);
+  plush(0,-.108,.012,.126,.17,.15,0x703a21);
+  plush(0,-.194,.071,.143,.089,.202,0x9e4a28,20,10,.8);
+  plush(0,-.26,.071,.147,.036,.204,0x422733,20,8,.65);
+  for(let i=0;i<22;i++){
+   const p=a=>[.145*sin(a*TAU/22),-.236,.071+.203*cos(a*TAU/22)];
+   tube(p(i),p(i+.53),.005,.005,0xffbd7a,4,9)
+  }
+  for(const y of [-.092,-.129])tube([-.06,y,.157],[.06,y-.018,.17],.01,.01,0xedb264,6,9);
   batch(s===1?'footR':'footL')
  }
 }
@@ -1427,28 +1492,12 @@ const catMeshes=[],mikeMeshes=['mike','eye','pupil','blink','footL','footR'];
 function makeFluffy(){
  const start=batches.length,prior=seed;
  seed=61023; // Local stitching must not move the village's procedural scenery.
- const coat=0x20212c,shadeFur=0x191a23,rimFur=0x38394a,cream=0xffefcf,
+ const coat=0x2a2a39,shadeFur=0x20212e,rimFur=0x464154,cream=0xffefcf,
        caramel=0xe39c43,pink=0xfa897e,coffee=0x44272b,button=0x0b0b14;
  const signed=(x,e)=>Math.sign(x)*pow(abs(x),e);
  // Rounded, lightly boxy plush panels, with soft highlights along the side seams.
  function cushion(x,y,z,w,h,d,col,n=20,rows=14,e=.78){
-  let row;
-  for(let j=0;j<=rows;j++){
-   let a=(j/rows-.5)*Math.PI,Y=signed(sin(a),e),r=signed(cos(a),e);
-   let line=[];
-   for(let i=0;i<n;i++){
-    let u=TAU*i/n,X=signed(sin(u),e)*r,Z=signed(cos(u),e)*r;
-    line.push([x+w*X,y+h*Y,z+d*Z])
-   }
-   if(row)for(let i=0;i<n;i++){
-    const k=(i+1)%n;
-    const normal=norm([(line[i][0]+row[k][0]-2*x)/(w*w),(line[i][1]+row[k][1]-2*y)/(h*h),(line[i][2]+row[k][2]-2*z)/(d*d)]);
-    const fabric=shade(col,.985+.018*cos(i*12+j)+.055*Y);
-    if(j>1)tri(row[i],row[k],line[i],fabric,9,normal);
-    if(j<rows)tri(line[i],row[k],line[k],fabric,9,normal)
-   }
-   row=line
-  }
+  plush(x,y,z,w,h,d,col,n,rows,e,9,w>.4?4000:w>.25?1000:200)
  }
  // Directional tufts break up the outline without needing a hair texture.
  function tuft(a,b,r,c){
@@ -1483,31 +1532,33 @@ function makeFluffy(){
   }
   tuft([s*.05,.152,.385],[s*.071,.219-s*.023,.369],.031,cream);
   // Soft cheeks, whisker freckles and an embroidered smile.
-  blob(.107*s,-.17,.368,.159,.132,.113,cream,17,9);
+  plush(.107*s,-.17,.368,.159,.132,.113,cream,22,14,1,9,300);
   for(const [u,v] of [[.157,-.143],[.188,-.169],[.147,-.186]]){
    blob(s*u,v,.476-(u-.146)*.48,.009,.009,.007,0xa27259,6,9)
   }
   threadLine([[0,-.177,.479],[s*.012,-.202,.467],[s*.054,-.222,.464],[s*.092,-.218,.477],[s*.118,-.193,.482]],coffee,.009);
-  for(let j=0;j<2;j++){
-   let y=-.139-j*.056;
-   chain([[s*.197,y,.443,.0065],[s*.341,y+.017-.036*j,.413,.0055],[s*.513,y+.065-.089*j,.342,.002]],0xe4bd96,5,9)
+  for(let j=0;j<3;j++){
+   let y=-.131-j*.037;
+   chain([[s*.197,y,.443,.0065],[s*.341,y+.017-.036*j,.413,.0055],[s*.585,y+.086-.079*j,.316,.0014]],0xe4bd96,5,9)
   }
   // Embroidered seam curves round the cheek to the back of the head.
   for(let i=0;i<10;i++){
    const pt=k=>[s*.528*signed(cos(k),.82),.424*signed(sin(k),.82),-.065];
    tube(pt(-.8+i*.163),pt(-.722+i*.163),.009,.009,0x555063,5,9)
   }
-  for(let j=0;j<4;j++){
-   let y=-.176+j*.072;
-   tuft([s*.465,y,.022],[s*(.554+rand(0,.032)),y-.063,.022],.062,j%2?shadeFur:coat)
+  for(let j=0;j<16;j++){
+   let y=-.186+j*.017,x=.513-.044*pow(y/.205,2);
+   tuft([s*(x-.023),y,.042],[s*(x+rand(.016,.047)),y-rand(.031,.084),.066],.032,j%2?shadeFur:coat)
   }
  }
  for(let j=0;j<5;j++){
-  let x=(j-2)*.067,y=.388-.32*x*x;
-  tuft([x,y,.046],[x+.05,y+rand(.064,.103),.075],.061,j%2?shadeFur:coat)
+  let x=(j-2)*.049,y=.394-.5*x*x;
+  const top=y+.064+.01*sin(j*5);
+  plush(x,y,.052,.056,.052,.065,coat,10,8,1,9,120);
+  chain([[x,y,.055,.052],[x+.014,top-.019,.071,.028],[x+.047,top,.072,0]],coat,9,9)
  }
  // A little salmon-pink heart nose, with the thread notch underneath.
- blob(0,-.123,.481,.078,.048,.039,pink,13,9);
+ plush(0,-.123,.481,.075,.047,.039,pink,20,12,.9,26);
  tube([0,-.125,.478],[0,-.185,.478],.059,.015,pink,9,9);
  blob(-.024,-.11,.516,.022,.009,.005,0xffc7ac,7,9);
  for(let i=0;i<15;i++){
@@ -1517,11 +1568,11 @@ function makeFluffy(){
  batch('fluffyHead');
  for(let s of [-1,1]){
   const x=.239*s;
-  blob(x,.027,.367,.13,.143,.065,button,20,9);
-  blob(x,.028,.386,.119,.131,.061,caramel,20,9);
-  blob(x,.04,.404,.101,.114,.055,button,20,9);
-  blob(x-.035,.089,.452,.034,.035,.014,0xfff9e4,11,3);
-  blob(x+.049,.009,.454,.014,.014,.007,0xffdeb1,7,3);
+  plush(x,.025,.358,.143,.155,.078,button,28,16,1,26);
+  iris(x,.024,.408,.131,.142,.049,false);
+  brightEye(x,.037,.448,.096,.107,.05);
+  // Soft brow and lid above each glass eye.
+  threadLine([[-.115*s+x,.115,.412],[x-.06*s,.17,.382],[x+.033*s,.178,.344],[x+.096*s,.131,.326]],0x383947,.013);
  }
  batch('fluffyEyes');
  for(let s of [-1,1]){
@@ -1543,14 +1594,14 @@ function makeFluffy(){
    tri([0,.083,-.155],at(i,-.04),at(k,-.04),shadeFur,9,[s*.18,.36,-1]);
    quad(at(i,-.04),at(k,-.04),at(k,.089,.91),at(i,.089,.91),coat,9,[s*edge[i][0]*4,edge[i][1]*2,.28]);
    quad(at(i,.089,.91),at(k,.089,.91),at(k,.123,.68),at(i,.123,.68),rimFur,9,[s*.3,.45,.79]);
-   tri([.045*s,.091,.141],at(i,.123,.68),at(k,.123,.68),cream,9,[0,.08,1]);
+   tri([.045*s,.091,.141],at(i,.123,.68),at(k,.123,.68),pink,9,[0,.08,1]);
   }
-  for(let j=0;j<3;j++)tuft([s*(-.019+.045*j),.07,.138],[s*(.013+.044*j),.151+.015*j,.14],.045,0xffdfbf);
+  for(let j=0;j<8;j++)tuft([s*(-.072+.025*j),.057,.144],[s*(-.043+.023*j),.108+.049*abs(sin(j*4.3)),.145],.023,0xffdfbf);
   batch('fluffyEar'+s)
  }
  // Tuxedo bib, side label and a golden star like the one stitched on Mike's back.
  cushion(0,.607,0,.336,.412,.291,shadeFur,22,15,.92);
- blob(0,.658,.243,.188,.289,.077,cream,18,9);
+ plush(0,.658,.243,.188,.289,.077,cream,24,14,1,9,310);
  for(let i=-2;i<=2;i++)tuft([i*.05,.588,.293],[i*.055,.49-abs(i)*.012,.296],.038,cream);
  star(0,.646,-.302,.144);
  for(let i=0;i<16;i++){
@@ -1577,15 +1628,25 @@ function makeFluffy(){
  let previous;
  for(let j=0;j<=17;j++){
   let u=j/17,center=curve(u),axis=norm(sub(curve(u+.001),curve(u-.001))),a=norm(cross(axis,[0,0,1])),b=cross(axis,a);
-  const r=.074+.022*sin(2.35*u);
+  const r=.077+.041*sin(2.48*u);
   let row=Array.from({length:12},(_,k)=>add(center,add(mul(a,r*cos(k*TAU/12)),mul(b,r*sin(k*TAU/12)))));
   if(j)for(let i=0;i<12;i++){
    let k=(i+1)%12;
-   quad(previous[i],previous[k],row[k],row[i],j>14?0x282836:coat,9)
+   const col=j>14?cream:coat;
+   for(const q of [previous[i],previous[k],row[k],row[k],row[i],previous[i]]){
+    const at=(q===row[k]||q===row[i])?center:curve((j-1)/17);
+    vert(q,norm(sub(q,at)),color(col),9)
+   }
+   for(let h=0;h<5;h++){
+    const phase=h*.2+.08*sin(i*5+j),N=norm(add(mul(sub(row[i],center),1-phase),mul(sub(row[k],center),phase)));
+    const root=add(center,mul(N,r-.005)),tangent=mul(cross(N,axis),.009);
+    const end=add(add(root,mul(axis,.029+.03*abs(sin(34*i+4*h+j)))),mul(N,.012+.014*abs(sin(5*j+h))));
+    tri(sub(root,tangent),add(root,tangent),end,j>=15?cream:shade(coat,1.1+.25*cos(j*5+i+h)),9,N)
+   }
   }
   previous=row;
  }
- blob(...curve(1),.09,.094,.09,0x282836,12,9);
+ plush(...curve(1),.109,.11,.11,cream,16,10,1,9,280);
  batch('fluffyTail');
  catMeshes.push(...batches.slice(start));seed=prior
 }
@@ -2445,7 +2506,18 @@ function buildLocals(){
   c.x=c.route[0][0];c.z=c.route[0][1];c.yaw=i%2?-.36:.35;c.dest=1;c.path=[];c.stride=0;c.motion=0;c.pause=.44+i*.27;c.idle=0;c.wave=0;c.greeted=false;c.wait=0;c.steps=0;
   const mesh=id=>batch(c.root+id);
   // Jacket, scarf, buttons and a satchel or backpack.
-  blob(0,.642,0,.348,.376,.26,cloth,11,7);
+  plush(0,.642,0,.348,.376,.26,cloth,18,12,.9);
+  for(const side of [-1,1]){
+   for(let j=0;j<7;j++){
+    const y=.47+j*.049,z=.262-.49*(y-.64)**2;
+    tube([side*.056,y,z],[side*.056,y+.026,z],.005,.005,ivory,5,9)
+   }
+   chain([[side*.084,.593,.252,.012],[side*.159,.557,.229,.012],[side*.221,.567,.192,.012]],trim,6,9)
+  }
+  for(let j=0;j<28;j++){
+   const a=TAU*j/28;
+   tube([.307*sin(a),.855,.307*cos(a)],[.334*sin(a+.036),.943,.334*cos(a+.036)],.012,.012,shade(trim,.84),5,9)
+  }
   cyl(0,.349,0,.328,.336,.097,shade(cloth,.7),12,7);
   cyl(0,.841,0,.301,.339,.119,trim,12,7);
   for(let j=0;j<3;j++)blob(0,.523+j*.121,.249,.027,.025,.027,0xffdc65,6,3);
@@ -2458,7 +2530,7 @@ function buildLocals(){
   if(i===3)for(let s of [-1,1])blob(.065*s,.862,.239,.078,.049,.044,trim,6,7);
   mesh('body');
   // Five different profiles: tabby, owl, brown bear, raccoon and white hare.
-  blob(0,0,0,.433,.392,.359,fur,14,7);
+  plush(0,0,0,.433,.392,.359,fur,24,16,.94,9,460);
   for(let s of [-1,1]){
    if(i===2){
     blob(s*.313,.289,.015,.164,.158,.091,fur,9,7);blob(s*.328,.312,.097,.089,.086,.04,0xffbb93,7,7)
@@ -2472,11 +2544,13 @@ function buildLocals(){
    if(i===1||i===3)blob(s*.174,.037,.307,.221,i===1?.198:.146,.063,i===1?ivory:dark,11,7);
    let z=i===3||i===1?.37:.327;
    const radius=i===1?.114:.074;
-   blob(s*.163,.051,z,radius,.109,.05,i===3?ivory:dark,10,7);
-   blob(s*.163,.043,z+.037,radius*.65,.075,.031,i===1?0x086664:0x0d1926,9,7);
-   blob(s*.163-.018,.083,z+.068,.022,.024,.012,0xfafdef,6,3);
+   plush(s*.163,.051,z,radius,.109,.05,i===3?ivory:dark,16,10,1,26);
+   plush(s*.163,.049,z+.041,radius*.84,.088,.023,i===1?0x1a8e7a:0xc58941,16,10,1,26);
+   brightEye(s*.163,.055,z+.054,radius*.72,.075,.033);
    if(i!==1){
-    blob(s*.089,-.099,.317,.119,.1,.063,ivory,9,7);
+    plush(s*.089,-.099,.317,.119,.1,.063,ivory,14,8);
+    chain([[0,-.086,.38,.008],[s*.032,-.135,.374,.008],[s*.079,-.141,.379,.007],[s*.106,-.116,.381,.005]],boot,5,9);
+    if(i===0||i===3||i===4)for(let j=0;j<2;j++)tube([s*.143,-.079-j*.036,.373],[s*.426,-.054-j*.089,.264],.006,.001,ivory,4,9);
     blob(s*.288,-.088,.251,.063,.039,.029,0xe99179,6,7)
    }
   }
@@ -2498,7 +2572,9 @@ function buildLocals(){
   }
   mesh('head');
   for(let s of [-1,1]){
-   tube([0,0,0],[0,-.24,0],.105,.087,cloth,7,7,0,1);blob(0,-.279,0,.1,.117,.092,fur,8,7);
+   tube([0,0,0],[0,-.24,0],.105,.087,cloth,12,9,0,1);
+   cyl(0,-.237,0,.101,.106,.043,trim,12,9);
+   plush(0,-.279,0,.1,.117,.092,fur,12,8);
    if(s===-1){
     if(i===0){
      box(0,-.306,.051,.338,.232,.038,0xffe7b3,0,7);
@@ -2638,9 +2714,9 @@ const parts=Object.fromEntries(batches.map(b=>[b.id,b]));
 // Who they are and where they stand comes from host.pals(); this file only draws and smooths.
 // The posing in posePals mirrors the hero's (arrange, outfit, poseFluffy) – change them together.
 // Set by the renderer: the vertex array of a hero part in a given colour choice (see tintVao there).
-let tintVao=null;
+let tintVao=null,heroLook=0;
 function dressHero(){
- if(!tintVao)return;let tone=0;try{tone=host?.tone?.()|0}catch{}
+ if(!tintVao)return;let tone=0;try{tone=host?.tone?.()|0;heroLook=host?.look?.()|0}catch{}
  for(const n of mikeMeshes)parts[n].vao=tintVao(parts[n],'mike',tone);
  for(const b of catMeshes)b.vao=tintVao(b,'fluffy',tone);
 }
@@ -2666,7 +2742,7 @@ function palSync(now){
   const p=pals.find(p=>p.id===q.id)||pals.find(p=>!p.id);
   if(!p)continue;
   const fresh=p.id!==q.id||p.zone!==q.zone;
-  Object.assign(p,{id:q.id,name:String(q.name||'Venn'),zone:q.zone,live:q.zone===state.zone,tx:+q.x||0,tz:+q.z||0,tface:+q.face||0,walking:!!q.moving,wave:!!q.wave,hero:q.hero==='fluffy'?'fluffy':'mike',boots:!!q.boots,crown:!!q.crown,cloak:!!q.cloak,tone:q.tone|0});
+  Object.assign(p,{id:q.id,name:String(q.name||'Venn'),zone:q.zone,live:q.zone===state.zone,tx:+q.x||0,tz:+q.z||0,tface:+q.face||0,walking:!!q.moving,wave:!!q.wave,hero:q.hero==='fluffy'?'fluffy':'mike',boots:!!q.boots,crown:!!q.crown,cloak:!!q.cloak,tone:q.tone|0,look:q.look|0});
   if(fresh){p.x=p.tx;p.z=p.tz;p.face=p.tface;p.moving=0}
  }
 }
@@ -2901,6 +2977,54 @@ function renderer(gl){
   return {p,u};
  }
  const main=link(fragment),depth=link(depthFS);
+ // Clothes are separate from the permanent scenery. The app creates one
+ // shared vertex stream per item, and each wearer supplies its own pose.
+ const wardrobe=new WeakMap(), dressed=new WeakMap(), clothes=[];
+ function attach(S,who,code,t){
+  const torso=S[who==='fluffy'?'fluffyBody':'mike'];
+  if(torso.hidden||!host?.outfit||code<1024)return;
+  let look=dressed.get(S);
+  if(!look||look.code!==code||look.who!==who){
+   const pieces=host.outfit(who,code);
+   if(!pieces)return; // the optional clothing module is still loading
+   look={who,code,pieces:pieces.map(piece=>{
+    let vao=wardrobe.get(piece.verts);
+    if(!vao){
+     vao=g.createVertexArray();g.bindVertexArray(vao);
+     g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());g.bufferData(g.ARRAY_BUFFER,piece.verts,g.STATIC_DRAW);
+     for(let i=0;i<4;i++){g.enableVertexAttribArray(i);g.vertexAttribPointer(i,i===3?1:3,g.FLOAT,false,40,12*i)}
+     g.bindVertexArray(null);wardrobe.set(piece.verts,vao)
+    }
+    return {...piece,vao,at:[0,0,0],yaw:0,tilt:0,scale:1}
+   })};
+   dressed.set(S,look)
+  }
+  for(const b of look.pieces){
+   if(b.slot==='head')S.crownKit.hidden=true;
+   if(b.slot==='back')S.cape.hidden=true;
+   const base=S[b.parent],a=base.yaw,f=base.tilt;
+   let [x,y,z]=b.offset,turn=0,pitch=f;
+   if(b.id==='vinger'){
+    const side=b.index?-1:1;x+=side*.07;y+=.05;z-=.02;
+    turn=-side*(.55+.5*sin(t*7))
+   }else if(b.id==='ballong'){
+    // Both parts use a fixed-length string. Keep its tip on the knot.
+    pitch=.08*sin(1.8*t);
+   }
+   const Z=z*cos(f)+y*sin(f);
+   b.at[0]=base.at[0]+cos(a)*x+sin(a)*Z;
+   b.at[1]=base.at[1]+cos(f)*y-sin(f)*z;
+   b.at[2]=base.at[2]-sin(a)*x+cos(a)*Z;
+   if(b.id==='ballong'){
+    if(b.index)b.scale=1.56;
+    else{
+     b.at[0]+=1.56*sin(a)*sin(pitch);b.at[1]+=1.56*cos(pitch);b.at[2]+=1.56*cos(a)*sin(pitch)
+    }
+   }
+   b.yaw=a+turn;b.tilt=pitch;clothes.push(b)
+  }
+ }
+
  for(const b of batches){
   if(b.reuse)continue;
   b.vao=g.createVertexArray();g.bindVertexArray(b.vao);
@@ -2998,12 +3122,19 @@ function renderer(gl){
     if(b.mesh){figure(b,u);continue}
     g.bindVertexArray(b.vao);g.drawArrays(g.TRIANGLES,0,b.verts.length/10)
    }
+   if(!glow)for(const b of clothes){
+    g.uniform3fv(u.origin,b.at);g.uniform3f(u.rot,b.yaw,b.tilt,b.scale);
+    g.bindVertexArray(b.vao);g.drawArrays(g.TRIANGLES,0,b.verts.length/10)
+   }
    if(glow){g.depthMask(true);g.disable(g.BLEND)}
   }
  }
  let prev='';
  return function render(cam,t){
-  let key=[hero,state.zone===2?floor(t*6):0,kit.tiles.join(""),kit.crown,kit.cloak,kit.trophy,state.zone,state.solved,round(state.x*8),round(state.z*8),round(state.face*4),travellerState.active,travellerState.buddy,round(travellerState.arrive*8),!!state.finale,pals.map(p=>p.live?p.hero+round(p.x*4)+':'+round(p.z*4):'').join('|')].join(',');
+  clothes.length=0;
+  attach(parts,hero,heroLook,t);
+  for(const p of pals)if(p.live)attach(p.set,p.hero,p.look,t);
+  let key=[hero,heroLook,clothes.length,state.zone===2?floor(t*6):0,kit.tiles.join(""),kit.crown,kit.cloak,kit.trophy,state.zone,state.solved,round(state.x*8),round(state.z*8),round(state.face*4),travellerState.active,travellerState.buddy,round(travellerState.arrive*8),!!state.finale,pals.map(p=>p.live?p.hero+round(p.x*4)+':'+round(p.z*4):'').join('|')].join(',');
   if(key!==prev){
    g.bindFramebuffer(g.FRAMEBUFFER,fb);g.viewport(0,0,size,size);paint(depth,cam,true,t);prev=key;
   }
