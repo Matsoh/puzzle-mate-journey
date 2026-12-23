@@ -51,7 +51,7 @@ export function GameShell({ children }: { children: ReactNode }) {
       ) : (
         <div className="game-interior">
           <header className="game-bar">
-            <Link to="/" className="game-bar__back" data-testid="to-world"><ArrowLeft className="size-4" aria-hidden /><span>{place === "forest" ? "Gaffelskogen" : "Landsbyen"}</span></Link>
+            <Link to="/" className="game-bar__back" aria-label={place === "forest" ? "Gaffelskogen" : "Landsbyen"} data-testid="to-world"><ArrowLeft className="size-4" aria-hidden /><span>{place === "forest" ? "Gaffelskogen" : "Landsbyen"}</span></Link>
             <p className="game-bar__title">{houseOf(path)}</p>
             <div className="game-bar__side"><SyncStatus compact /><span className="chip text-gold" title="Mynter" data-testid="bar-coins">{p.coins ?? 0} 🪙</span></div>
           </header>

@@ -60,7 +60,7 @@ function Puzzles() {
 
   return (
     <main className="page-layout" onPointerDown={unlockAudio}>
-      <AppHeader title="Dagens pusler" />
+      <AppHeader house="school" title="Dagens pusler" />
       <div className="space-y-5">
         <div className="flex items-center justify-between gap-3">
           <div className="flex gap-2">

@@ -1,3 +1,4 @@
+import { AcademyRooms } from "@/components/school/AcademyRooms";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { Check, ChevronRight, GraduationCap, Lock, Play, Swords, Trophy, Calendar, Target, BookOpen, Dumbbell, Pencil, Clapperboard } from "lucide-react";
@@ -55,28 +56,44 @@ function SchoolPage() {
   const week = day ? weekStatus(p, day) : [];
   const inClass = daysInClass(p);
 
-  if (!day) return <main className="page-layout page-narrow"><AppHeader title="Mike Skolen" /></main>;
+  if (!day) return <main className="page-layout page-narrow"><AppHeader house="school" title="Mike Skolen" /></main>;
   const period = active !== null ? periods[active] : undefined;
   const allDone = schoolDone(p, day);
 
   return (
     <main className="page-layout page-narrow" onPointerDown={primeMikeVoice}>
-      <AppHeader title="Mike Skolen" />
+      <AppHeader house="school" title="Mike Skolen" />
 
-      <section className="card-game mb-4 p-4" aria-label="Klasse">
+      <nav className="school-guide" aria-label="Snarveier i skolen">
+        <button onClick={() => document.getElementById(period ? "classroom" : "schedule")?.scrollIntoView({ block: "start" })}>
+          <Play className="size-4" /> {period ? period.title : "Timeplan"}
+        </button>
+        <button onClick={() => document.getElementById("report")?.scrollIntoView({ block: "start" })}>
+          <GraduationCap className="size-5" /> {cls.name} · Vitnemål
+        </button>
+      </nav>
+      <AcademyRooms p={p} day={day} repertoire={repertoire} />
+
+      <section id="report" className="card-game mb-4 p-4" aria-label="Klasse">
         <div className="flex items-center gap-3">
           <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-primary/15 text-2xl" aria-hidden>{done ? "🎓" : cls.n}</span>
           <div className="min-w-0 flex-1">
             <p className="font-bold leading-tight">{done ? "Uteksaminert" : cls.name} <span className="text-xs font-normal text-muted-foreground">· mål {done ? 2000 : cls.ratingTo}</span></p>
             <p className="text-xs text-muted-foreground">{done ? "Hele skolen fullført. Mike holder deg i form med timeplanen." : `«${cls.motto}» · ${inClass >= 4 ? "Eksamen åpner fredag" : `${4 - inClass} skoledag${4 - inClass === 1 ? "" : "er"} igjen før eksamen`}`}</p>
           </div>
-          <Link to="/trener" className="chip" title="Vitnemål">{(p.schoolPassed ?? []).length}/{CLASSES.length} <Trophy className="size-3" /></Link>
+          <span className="chip" title="Beståtte klasser">{(p.schoolPassed ?? []).length}/{CLASSES.length} <Trophy className="size-3" /></span>
         </div>
         <dl className="mt-3 grid grid-cols-5 gap-1 text-center">
           {(Object.keys(SUBJECT_LABEL) as Subject[]).map((s) => { const g = grade(p, s); return (
             <div key={s} className="rounded-lg border border-border bg-background/60 px-1 py-1.5"><dt className="text-[10px] text-muted-foreground">{SUBJECT_LABEL[s]}</dt><dd className="text-base font-black" title={g.pct === null ? "Ikke nok data ennå" : `${g.pct} %`}>{g.letter}</dd></div>
           ); })}
         </dl>
+        <ol className="class-seals" aria-label="Veien gjennom skolen">
+          {CLASSES.map((c) => <li key={c.n} data-state={done || c.n < cls.n ? "passed" : c.n === cls.n ? "current" : "later"}>
+            {done || c.n < cls.n ? <Trophy className="size-4" aria-label="Bestått" /> : c.n === cls.n ? <GraduationCap className="size-4" aria-label="Nå" /> : <Lock className="size-3" aria-label="Låst" />}
+            <span>{c.n}.</span>
+          </li>)}
+        </ol>
       </section>
 
       <section className="card-game mb-4 p-4" aria-label="Skoleuka">
@@ -95,7 +112,7 @@ function SchoolPage() {
         <p className="mt-2 text-xs text-muted-foreground">Skoledager: <strong>{schoolDays(p)}</strong> · fulle uker: <strong>{schoolWeeks(p)}</strong>.</p>
       </section>
 
-      <section className="card-game mb-4 p-4" aria-label="Dagens timeplan">
+      <section id="schedule" className="card-game mb-4 p-4" aria-label="Dagens timeplan">
         <div className="mb-3 flex items-center justify-between gap-2">
           <p className="eyebrow">Dagens timeplan{inDays !== null && inDays >= 0 && inDays <= 7 ? " · turneringsuke" : ""}</p>
           <span className="chip">{allDone ? "Fullført! 🎓" : `${periods.filter((x) => periodDone(p, day, x.idx)).length}/4 · +${PERIOD_XP} XP hver`}</span>
@@ -103,7 +120,7 @@ function SchoolPage() {
         <ol className="space-y-2">
           {periods.map((x) => { const isDone = periodDone(p, day, x.idx); const isActive = active === x.idx; const locked = !isDone && x.idx > Math.max(0, nextIdx); return (
             <li key={x.idx}>
-              <button type="button" disabled={locked} onClick={() => setOpen(x.idx)} aria-current={isActive ? "step" : undefined} className={`quest w-full text-left ${isDone ? "is-done" : ""} ${isActive ? "border-primary" : ""} disabled:opacity-60`} data-testid={`period-${x.idx}`}>
+              <button type="button" disabled={locked} onClick={() => { setOpen(x.idx); requestAnimationFrame(() => document.getElementById("classroom")?.scrollIntoView({ block: "start" })); }} aria-current={isActive ? "step" : undefined} className={`quest w-full text-left ${isDone ? "is-done" : ""} ${isActive ? "border-primary" : ""} disabled:opacity-60`} data-testid={`period-${x.idx}`}>
                 <span className="quest__check">{isDone ? <Check className="size-5" /> : locked ? <Lock className="size-4" /> : <span aria-hidden>{KIND_ICON[x.kind]}</span>}</span>
                 <span className="min-w-0"><span className="block font-semibold">{x.idx + 1}. {x.title}</span><span className="block text-xs text-muted-foreground">{x.hint}</span></span>
                 <span className="quest__xp">{isDone ? "✓" : isActive ? <Play className="size-4" /> : <ChevronRight className="size-4" />}</span>
@@ -113,6 +130,7 @@ function SchoolPage() {
         </ol>
       </section>
 
+      <div id="classroom" />
       {period && <PeriodView key={`${day}:${period.idx}:${period.kind}`} p={p} day={day} period={period} cls={cls} done={periodDone(p, day, period.idx)} onStart={() => setOpen(period.idx)} onNext={() => setOpen(null)} />}
       {allDone && (
         <section className="card-game mb-4 p-4 text-center" aria-label="Ferdig for i dag">

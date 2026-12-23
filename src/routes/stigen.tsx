@@ -36,7 +36,7 @@ function Ladder() {
 
   return (
     <main className="page-layout page-narrow">
-      <AppHeader title="Motstanderstigen" />
+      <AppHeader house="play" title="Motstanderstigen" />
       <div className="space-y-3">
         <p className="text-sm text-muted-foreground">
           {beatenCount}/{OPPONENTS.length} slått. Slå en motstander for å låse opp den neste.

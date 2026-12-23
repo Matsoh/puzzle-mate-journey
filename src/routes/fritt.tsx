@@ -26,7 +26,7 @@ function Free() {
   const { tc } = Route.useSearch();
   return (
     <main className="page-layout page-narrow">
-      <AppHeader title="Fritt parti" />
+      <AppHeader house="play" title="Fritt parti" />
       <div className="space-y-6">
         <CoachBubble>Velg hvor sterk datamaskinen skal være. Litt over ditt nivå er best for å bli bedre!</CoachBubble>
         <div className="border-t border-border pt-6 space-y-6">

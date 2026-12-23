@@ -4,6 +4,7 @@
 // hus, utfordrerne på torget, de sju nivåene), og `actionOf` sier hva et trykk
 // betyr. 3D-fila tegner og kaller `act(id)` – den regner aldri ut regler selv.
 // Ren logikk; testet i world-game.test.ts.
+import { houseSigns } from "./village-rooms";
 import { ADV_PREFIX, adventureView, eloOf, stationOf, stationState, adventureOf, type AdventureView } from "./adventure";
 import { avatarName } from "./avatar";
 import { chestOpened } from "./chest";
@@ -73,7 +74,7 @@ export type Hud = {
   friends: number;
 };
 /** `adventure` is the road to 2000: the Elo number, the six worlds and the creatures to draw in each 3D scene (adventure.ts). */
-export type WorldSnapshot = { v: 2; day: string; hud: Hud; today: Card[]; places: Record<PlaceKey, Card[]>; challengers: Challenger[]; levels: LevelView[]; adventure: AdventureView };
+export type WorldSnapshot = ReturnType<typeof houseSigns> & { v: 2; day: string; hud: Hud; today: Card[]; places: Record<PlaceKey, Card[]>; challengers: Challenger[]; levels: LevelView[]; adventure: AdventureView };
 
 /** Where a card can lead inside the app. Every route of the game is reachable from the world. */
 export const ROUTES = {
@@ -91,10 +92,11 @@ export type Action =
   | { type: "place"; place: "forest" | "village"; open?: "wardrobe" }
   | { type: "none" };
 
+const todayPeriods = (i: GameInput) => timetable(i.p, i.day, daysUntil(i.day, i.tournamentDate), i.repertoire);
+
 /** The same facts the school, the cinema and the ladder use, for the level model. */
-export function worldCtx(i: GameInput): WorldCtx {
+export function worldCtx(i: GameInput, periods = todayPeriods(i)): WorldCtx {
   const { p, day } = i;
-  const periods = timetable(p, day, daysUntil(day, i.tournamentDate), i.repertoire);
   const clip = dailyClip(p, day, periods);
   const pod = podiums(i.tour.history);
   return {
@@ -207,7 +209,7 @@ function placeCards(i: GameInput, c: WorldCtx): Record<PlaceKey, Card[]> {
       go("avatar", "☻", "Avatarverkstedet", `${p.coins ?? 0} mynter å handle for`),
       go("stats", "↗", "Fremgang", `${elo} Elo · ${Math.max(0, GOAL - elo)} igjen til ${GOAL}`),
       go("collection", "❖", "Monsterboken", "Motivene du har funnet og dem du har slått"),
-      go("games", "♟", "Mine partier", `${(p.importedGames ?? []).length} partier · Mike ser på dem`),
+      go("games", "♟", "Mine partier", p.importedGames?.length === 1 ? "1 parti · Mike ser på det" : `${p.importedGames?.length ?? 0} partier · Mike ser på dem`),
       { id: "settings", icon: "⚙", title: "Innstillinger", sub: "Lyd, tema, lagring og logg ut" },
     ],
     mike: [
@@ -225,7 +227,8 @@ function placeCards(i: GameInput, c: WorldCtx): Record<PlaceKey, Card[]> {
 
 export function snapshot(i: GameInput): WorldSnapshot {
   const { p, day } = i;
-  const c = worldCtx(i);
+  const periods = todayPeriods(i);
+  const c = worldCtx(i, periods);
   const ch = VILLAGE_CHALLENGERS ? challengers(i, c) : [];
   const quests = dailyQuests(p, day);
   const level = Math.min(REGIONS.length, Math.max(1, c.cls));
@@ -233,6 +236,7 @@ export function snapshot(i: GameInput): WorldSnapshot {
   const adv = adventureView(p, p.rating);
   return {
     v: 2,
+    ...houseSigns(p, periods, day, i.tour),
     day,
     hud: {
       name: avatarName(p), rating: adv.elo, goal: GOAL, level, levelName: regionOf(level).name, motto: regionOf(level).motto,

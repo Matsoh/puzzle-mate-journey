@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { advance, boardIntro, drawField, FIELD, mikeTourLine, myBoard, myIndex, newTour, pairRound, pendingBoards, phase, placeOf, podiums, revealOffsets, rng, ROUNDS, scores, simulate, standings, summary, tierFor, tierOpen, tourOpponent, withMyResult, withTourPrize, type Tour } from "./tour";
 import { TOUR_BOTS, tierBots } from "./tour-bots";
 import { DEFAULT_PROGRESS } from "./progress";
+import { getOpponent } from "./opponents";
 import { existsSync } from "node:fs";
 
 const ME = { name: "Tobias", elo: 1520 };
@@ -30,6 +31,13 @@ describe("tournament bots", () => {
     }
     for (const tier of ["begynner", "amator", "proff"] as const) expect(tierBots(tier).length).toBeGreaterThanOrEqual(FIELD - 1);
   });
+  it("keeps every tournament bot's rating and personal tempo when opening the game board", () => {
+    for (const bot of TOUR_BOTS) {
+      const id = `tour:${bot.id}`;
+      expect(getOpponent(id)).toMatchObject({ id, name: bot.name, elo: bot.elo, tempo: bot.tempo });
+    }
+  });
+
   it("shapes a bot as a ladder opponent", () => {
     const o = tourOpponent("t128")!;
     expect(o.id).toBe("tour:t128");

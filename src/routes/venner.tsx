@@ -27,7 +27,7 @@ function FriendsPage() {
   const [copied, setCopied] = useState(false);
   const [challengeTo, setChallengeTo] = useState<FriendView | null>(null);
 
-  if (!onlineAvailable()) return <main className="page-layout page-narrow"><AppHeader title="Venner" /><p className="text-sm text-muted-foreground">Venner og nettspill er bare tilgjengelig i den publiserte appen.</p></main>;
+  if (!onlineAvailable()) return <main className="page-layout page-narrow"><AppHeader house="friends" title="Venner" /><p className="text-sm text-muted-foreground">Venner og nettspill er bare tilgjengelig i den publiserte appen.</p></main>;
 
   const views = friendViews(s, me);
   const friends = views.filter((v) => v.friendship.status === "accepted").sort((a, b) => Number(b.online) - Number(a.online) || (a.profile?.name ?? "").localeCompare(b.profile?.name ?? ""));
@@ -51,7 +51,7 @@ function FriendsPage() {
 
   return (
     <main className="page-layout page-narrow">
-      <AppHeader title="Venner" />
+      <AppHeader house="friends" title="Venner" />
       {s.error && <p role="alert" className="mb-3 text-sm text-destructive">{s.error}</p>}
 
       <Link to="/rivaler" className="quest mb-4" data-testid="rivals-link">

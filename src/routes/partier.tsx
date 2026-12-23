@@ -63,7 +63,7 @@ function GamesPage() {
   const pats = topPatterns(p);
   return (
     <main className="page-layout page-narrow">
-      <AppHeader title="Mine partier" />
+      <AppHeader house="archive" title="Mine partier" />
       <div className="space-y-5">
         <MikeCompanion mode="review" context={`Archive: ${all.length} games (${counts.venn} vs friends, ${counts.app} vs bots, ${counts.nett} imported), reviewed: ${(p.reviewedGames ?? []).length}.`}
           line={{ text: nbLine ?? (all.length ? "Every game you play lands here. Pick one – I've got one eye and it's free." : "Play a game, or give me your chess.com name, and this fills up."), mood: nbLine ? "think" : "chill" }} />

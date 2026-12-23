@@ -1,3 +1,4 @@
+import { HouseCrest, type House } from "./world/HouseCrest";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft, Volume2, VolumeX } from "lucide-react";
 import { updateProgress, useProgress } from "@/lib/progress";
@@ -17,9 +18,18 @@ export function MuteToggle() {
   );
 }
 
-export function AppHeader({ title, back = true }: { title: string; back?: boolean }) {
+export function AppHeader({ title, back = true, house }: { title: string; back?: boolean; house?: House }) {
   const p = useProgress();
   const lvl = levelFromXp(p.xp);
+  if (house) return (
+    <header className="house-header" data-house={house}>
+      <HouseCrest house={house} />
+      <div>
+        <p>Goblin Chess · Nivå {lvl.level}</p>
+        <h1>{title}</h1>
+      </div>
+    </header>
+  );
   return (
     <header className="mb-6 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4">
       <div className="col-span-2 min-w-0"><div className="mb-3 flex items-center justify-between"><p className="eyebrow">Goblin Chess</p><span className="chip shrink-0">Nivå {lvl.level}</span></div><div className="flex min-w-0 items-center gap-3">

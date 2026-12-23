@@ -43,6 +43,17 @@ describe("think time", () => {
     expect(Math.max(...sample({ elo: 1500 }))).toBeGreaterThan(10_000); // sometimes overthinks
   });
 
+  it("can waste time on a forced reply, rush a hard decision and panic below 15% at low Elo", () => {
+    // Give both ratings the same draws and personality, varying only the board or the clock.
+    const turn = (elo: number, legalMoves: number, remainingMs = 600_000) =>
+      thinkTimeMs({ ...base, elo, tempo: "steady", legalMoves, remainingMs }, () => 0.1);
+    expect(turn(1400, 1)).toBeGreaterThan(turn(2050, 1));
+    expect(turn(1400, 40)).toBeLessThan(turn(2050, 40));
+    expect(turn(1400, 40)).toBeLessThan(turn(1400, 1));
+    expect(turn(1400, 30, 80_000)).toBeLessThan(turn(1400, 30, 90_000));
+    expect(turn(1400, 30, 80_000)).toBeLessThan(turn(2050, 30, 80_000));
+  });
+
   it("low remaining time shrinks the budget and keeps a reserve", () => {
     const t = sample({ remainingMs: 20_000, captures: 5 });
     expect(Math.max(...t)).toBeLessThanOrEqual(1_000);

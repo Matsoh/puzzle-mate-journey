@@ -53,7 +53,7 @@ function ProgressPage() {
   ];
   return (
     <main className="page-layout">
-      <AppHeader title="Fremgang" />
+      <AppHeader house="home" title="Fremgang" />
       <div className="space-y-6">
         <section className="card-game p-5 sm:p-6">
           <div className="flex flex-wrap gap-3 mb-4">

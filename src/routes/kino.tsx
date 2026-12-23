@@ -56,10 +56,10 @@ function CinemaPage() {
   const sum = cinemaSummary(p);
   const used = day ? coinsToday(p, day) : 0;
 
-  if (!day || !todays || !active) return <main className="page-layout page-narrow"><AppHeader title="Kinosalen" /></main>;
+  if (!day || !todays || !active) return <main className="page-layout page-narrow"><AppHeader house="film" title="Kinosalen" /></main>;
   return (
     <main className="page-layout page-narrow">
-      <AppHeader title="Kinosalen" />
+      <AppHeader house="film" title="Kinosalen" />
       <MikeCompanion mode="trainer" line={line} context={`Kinosalen: GothamChess videos tied to the syllabus. Today's clip: ${active.orig} (${active.topics.join(", ")}). Watched ${sum.seen} of ${sum.total}, proven ${sum.proven}. Coins from the cinema today: ${used} of ${DAY_CAP}.`} compact className="mb-4" />
 
       {/* The lesson player is unmounted while the shorts feed is open, so two videos never play at once. */}
@@ -139,7 +139,7 @@ function Player({ clip, day, isToday, onBack }: { clip: Clip; day: string; isTod
   const prep = usePrep();
 
   return (
-    <section className="card-game mb-4 overflow-hidden" aria-label={isToday ? "Dagens video" : "Valgt video"} data-testid="player">
+    <section className="cinema-player card-game mb-4 overflow-hidden" aria-label={isToday ? "Dagens video" : "Valgt video"} data-testid="player">
       <div className="p-4 pb-2">
         <p className="eyebrow"><Clapperboard className="inline size-4 text-primary" /> {isToday ? "Dagens video" : clip.kind === "short" ? "Short" : "Video"} · {clipLabel(clip)}</p>
         <h2 className="text-lg font-bold">{clip.title}</h2>
