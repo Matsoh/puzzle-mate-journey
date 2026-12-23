@@ -22,13 +22,17 @@ export type PalState = {
   lantern: boolean;
   /** Set for a moment after the player waved. */
   wave: boolean;
+  /** What they wear (colours, hat, glasses …) packed into one number by wardrobe.ts; 0 = nothing. */
+  look: number;
   /** Gone into a house (or closed the game): friends stop drawing the figure at once. */
   away: boolean;
 };
 /** A friend as the world draws them. */
 export type Pal = PalState & { id: string; name: string };
 
-export const WIRE_VERSION = 2;
+export const WIRE_VERSION = 3;
+/** The look is a bit field; anything at or above this is not a look. Same as LOOK_LIMIT in wardrobe.ts (a test checks). */
+export const LOOK_MAX = 2 ** 26;
 /** While walking: five updates a second (the world smooths between them). */
 export const SEND_MOVING_MS = 200;
 /** Standing still: a heartbeat, so friends know you are still there. */
@@ -48,25 +52,26 @@ export const HEIGHT_LIMIT = 60;
 const F = { moving: 1, fluffy: 2, boots: 4, crown: 8, cloak: 16, lantern: 32, wave: 64, away: 128 } as const;
 const ALL_FLAGS = 255;
 
-/** Seven small integers: version, zone, x·100, y·100, z·100, face·100, flags. */
+/** Eight integers: version, zone, x·100, y·100, z·100, face·100, flags, look. */
 export function encode(s: PalState): number[] {
   const flags = (s.moving ? F.moving : 0) | (s.hero === "fluffy" ? F.fluffy : 0) | (s.boots ? F.boots : 0) | (s.crown ? F.crown : 0) | (s.cloak ? F.cloak : 0) | (s.lantern ? F.lantern : 0) | (s.wave ? F.wave : 0) | (s.away ? F.away : 0);
-  return [WIRE_VERSION, s.zone, Math.round(s.x * 100), Math.round(s.y * 100), Math.round(s.z * 100), Math.round(wrapAngle(s.face) * 100), flags];
+  return [WIRE_VERSION, s.zone, Math.round(s.x * 100), Math.round(s.y * 100), Math.round(s.z * 100), Math.round(wrapAngle(s.face) * 100), flags, s.look];
 }
 
 /** Strict: anything that is not exactly a well-formed position is dropped. */
 export function decode(raw: unknown): PalState | null {
-  if (!Array.isArray(raw) || raw.length !== 7) return null;
+  if (!Array.isArray(raw) || raw.length !== 8) return null;
   if (!raw.every((n) => typeof n === "number" && Number.isInteger(n))) return null;
-  const [v, zone, x, y, z, face, flags] = raw as number[];
+  const [v, zone, x, y, z, face, flags, look] = raw as number[];
   if (v !== WIRE_VERSION) return null;
   if (zone !== 0 && zone !== 1 && zone !== 2) return null;
   if (Math.abs(x!) > WORLD_LIMIT * 100 || Math.abs(z!) > WORLD_LIMIT * 100) return null;
   if (y! < -500 || y! > HEIGHT_LIMIT * 100) return null;
   if (Math.abs(face!) > 315) return null;
   if (flags! < 0 || flags! > ALL_FLAGS) return null;
+  if (look! < 0 || look! >= LOOK_MAX) return null;
   const has = (bit: number) => (flags! & bit) !== 0;
-  return { zone, x: x! / 100, y: y! / 100, z: z! / 100, face: face! / 100, moving: has(F.moving), hero: has(F.fluffy) ? "fluffy" : "mike", boots: has(F.boots), crown: has(F.crown), cloak: has(F.cloak), lantern: has(F.lantern), wave: has(F.wave), away: has(F.away) };
+  return { zone, x: x! / 100, y: y! / 100, z: z! / 100, face: face! / 100, moving: has(F.moving), hero: has(F.fluffy) ? "fluffy" : "mike", boots: has(F.boots), crown: has(F.crown), cloak: has(F.cloak), lantern: has(F.lantern), wave: has(F.wave), away: has(F.away), look: look! };
 }
 
 /** Into (−π, π]. */
@@ -88,10 +93,10 @@ export function sanitizeOwn(raw: unknown): PalState | null {
   const zone = r["zone"] === 0 || r["zone"] === 1 || r["zone"] === 2 ? r["zone"] : null;
   if (zone === null) return null;
   const y = Math.max(-5, Math.min(HEIGHT_LIMIT, num(r["y"]) ?? 0));
-  return { zone, x, y, z, face: wrapAngle(num(r["face"]) ?? 0), moving: r["moving"] === true, hero: r["hero"] === "fluffy" ? "fluffy" : "mike", boots: r["boots"] === true, crown: r["crown"] === true, cloak: r["cloak"] === true, lantern: r["lantern"] === true, wave: false, away: false };
+  return { zone, x, y, z, face: wrapAngle(num(r["face"]) ?? 0), moving: r["moving"] === true, hero: r["hero"] === "fluffy" ? "fluffy" : "mike", boots: r["boots"] === true, crown: r["crown"] === true, cloak: r["cloak"] === true, lantern: r["lantern"] === true, wave: false, away: false, look: Number.isInteger(r["look"]) && (r["look"] as number) >= 0 && (r["look"] as number) < LOOK_MAX ? (r["look"] as number) : 0 };
 }
 
-const look = (s: PalState) => `${s.zone}${s.moving ? 1 : 0}${s.hero}${s.boots ? 1 : 0}${s.crown ? 1 : 0}${s.cloak ? 1 : 0}${s.lantern ? 1 : 0}${s.wave ? 1 : 0}${s.away ? 1 : 0}`;
+const look = (s: PalState) => `${s.zone}${s.moving ? 1 : 0}${s.hero}${s.boots ? 1 : 0}${s.crown ? 1 : 0}${s.cloak ? 1 : 0}${s.lantern ? 1 : 0}${s.wave ? 1 : 0}${s.away ? 1 : 0}${s.look}`;
 
 /** Is it time to tell friends where I am? `sinceMs` is the time since the last message. */
 export function dueToSend(prev: PalState | null, next: PalState, sinceMs: number): boolean {

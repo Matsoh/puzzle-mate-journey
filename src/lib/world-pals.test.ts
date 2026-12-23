@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { HEIGHT_LIMIT, MAX_PALS, SEND_IDLE_MS, SEND_MIN_MS, SEND_MOVING_MS, STALE_MS, WORLD_LIMIT, audience, decode, dueToSend, encode, livePals, palName, prune, sanitizeOwn, worldFriends, worldTopic, wrapAngle, type PalState, type Seen } from "./world-pals";
+import { HEIGHT_LIMIT, LOOK_MAX, MAX_PALS, SEND_IDLE_MS, SEND_MIN_MS, SEND_MOVING_MS, STALE_MS, WORLD_LIMIT, audience, decode, dueToSend, encode, livePals, palName, prune, sanitizeOwn, worldFriends, worldTopic, wrapAngle, type PalState, type Seen } from "./world-pals";
 
-const me: PalState = { zone: 2, x: 1.23, y: 2.5, z: -4.56, face: 0.5, moving: true, hero: "fluffy", boots: true, crown: false, cloak: true, lantern: false, wave: false, away: false };
+const me: PalState = { zone: 2, x: 1.23, y: 2.5, z: -4.56, face: 0.5, moving: true, hero: "fluffy", boots: true, crown: false, cloak: true, lantern: false, wave: false, away: false, look: 4660 };
 const A = "11111111-1111-1111-1111-111111111111", B = "22222222-2222-2222-2222-222222222222", C = "33333333-3333-3333-3333-333333333333";
 
 describe("what goes over the wire", () => {
-  it("is seven small integers and comes back the same", () => {
+  it("is eight integers and comes back the same", () => {
     const wire = encode(me);
-    expect(wire).toHaveLength(7);
+    expect(wire).toHaveLength(8);
     expect(wire.every(Number.isInteger)).toBe(true);
     expect(decode(wire)).toEqual(me);
     expect(decode(JSON.parse(JSON.stringify(wire)))).toEqual(me);
@@ -25,10 +25,10 @@ describe("what goes over the wire", () => {
     const ok = encode(me);
     const put = (i: number, v: unknown) => ok.map((n, k) => (k === i ? v : n));
     const bad: unknown[] = [
-      null, undefined, "hei", {}, [], [1, 2, 3], [...ok, 0], ok.slice(0, 6), ok.map(String),
+      null, undefined, "hei", {}, [], [1, 2, 3], [...ok, 0], ok.slice(0, 7), ok.map(String), put(7, -1), put(7, LOOK_MAX), put(7, 1.5),
       put(0, 1), put(1, 3), put(1, -1), put(2, 1.5), put(2, WORLD_LIMIT * 100 + 1), put(4, -WORLD_LIMIT * 100 - 1),
       put(3, HEIGHT_LIMIT * 100 + 1), put(3, -501), put(5, 400), put(6, 256), put(6, -1), put(2, NaN), put(3, Infinity),
-      { 0: 2, 1: 2, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, length: 7 }, ["<img src=x onerror=alert(1)>", 2, 0, 0, 0, 0, 0],
+      { 0: 3, 1: 2, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, length: 8 }, ["<img src=x onerror=alert(1)>", 2, 0, 0, 0, 0, 0, 0],
     ];
     for (const raw of bad) expect(decode(raw), JSON.stringify(raw)).toBeNull();
   });
@@ -43,7 +43,9 @@ describe("what goes over the wire", () => {
 
 describe("what the 3D file reports about me", () => {
   it("accepts a normal report and fills in safe defaults", () => {
-    expect(sanitizeOwn({ zone: 2, x: 1, z: 2, face: 0.3, moving: true, hero: "fluffy", boots: true })).toEqual({ zone: 2, x: 1, y: 0, z: 2, face: 0.3, moving: true, hero: "fluffy", boots: true, crown: false, cloak: false, lantern: false, wave: false, away: false });
+    expect(sanitizeOwn({ zone: 2, x: 1, z: 2, face: 0.3, moving: true, hero: "fluffy", boots: true })).toEqual({ zone: 2, x: 1, y: 0, z: 2, face: 0.3, moving: true, hero: "fluffy", boots: true, crown: false, cloak: false, lantern: false, wave: false, away: false, look: 0 });
+    expect(sanitizeOwn({ zone: 0, x: 0, z: 0, look: 77 })!.look).toBe(77);
+    for (const bad of [-1, 1.5, LOOK_MAX, "7", NaN]) expect(sanitizeOwn({ zone: 0, x: 0, z: 0, look: bad })!.look).toBe(0);
     expect(sanitizeOwn({ zone: 0, x: 0, z: 0, hero: "dragon", moving: "yes" })).toMatchObject({ hero: "mike", moving: false, face: 0 });
     // The 3D file cannot make me wave or disappear – only the app decides that.
     expect(sanitizeOwn({ zone: 2, x: 0, z: 0, wave: true, away: true })).toMatchObject({ wave: false, away: false });

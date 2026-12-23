@@ -8,6 +8,7 @@ import { getProgress, updateProgress, useProgress } from "@/lib/progress";
 import { pendingRequests } from "@/lib/rivals";
 import { getRivals, useRivals } from "@/lib/rivals-store";
 import { destinations, isVillageHero, trainingElo, villageHeroOf, villagePort, withVillageHero } from "@/lib/village";
+import { HERO_PARTS, lookCode, lookFromCode, lookOf, recolor, toneOf, type Look } from "@/lib/wardrobe";
 import { VILLAGE_CHALLENGERS } from "@/lib/world-game";
 import { liveSnapshot } from "@/lib/world-host";
 import { currentPals, reportOwn } from "@/lib/world-pals-store";
@@ -15,6 +16,9 @@ import { currentPals, reportOwn } from "@/lib/world-pals-store";
 /** What the 3D file may call back into: `sync` after the player's numbers changed elsewhere, `pause` while a house is open. */
 type WorldWindow = Window & { goblinWorld?: { sync?: () => void; pause?: (on: boolean) => void } };
 type WorldFrame = HTMLIFrameElement & { goblinVillage?: unknown };
+
+/** The last colour choice asked about, so the look is not unpacked for every corner. */
+const toned: { code: number; look: Look } = { code: -1, look: {} };
 
 function profile() {
   const p = getProgress();
@@ -54,9 +58,19 @@ export function WorldMount({ active, act, onFail }: { active: boolean; act: (id:
       /** Everything the world shows that comes from the game's rules (see src/lib/world-game.ts). */
       world: () => liveSnapshot(),
       /** Multiplayer: the scene says where the player stands (a few times a second) … */
-      me: (raw: unknown) => { if (alive) reportOwn(raw); },
+      me: (raw: unknown) => { if (alive) reportOwn(raw && typeof raw === "object" ? { ...raw, look: lookCode(lookOf(getProgress())) } : raw); },
       /** … and asks which friends to draw. Names come from their profiles; positions are validated numbers. */
-      pals: () => currentPals(),
+      pals: () => currentPals().map((q) => ({ ...q, tone: toneOf(q.look) })),
+      /** Colours from the wardrobe: which colour choice the player has (0 = original) … */
+      tone: () => toneOf(lookCode(lookOf(getProgress()))),
+      /** … and what one corner of a hero part (colour 0–1) becomes in a given choice. Null = as it is. */
+      tint: (who: unknown, part: unknown, r: number, g: number, b: number, tone: unknown) => {
+        const hero = who === "fluffy" ? "fluffy" : "mike", at = (HERO_PARTS[hero] as readonly string[]).indexOf(String(part));
+        if (at < 0 || typeof tone !== "number") return null;
+        if (tone !== toned.code) { toned.code = tone; toned.look = lookFromCode(toneOf(tone)); }
+        const c = recolor(hero, at, r * 255, g * 255, b * 255, toned.look);
+        return c && [c[0] / 255, c[1] / 255, c[2] / 255];
+      },
       /** The creature for a challenger (`world().challengers[i].figure`): the ready mesh, or null while it is being fetched. */
       mesh: (name: unknown) => (alive ? townFigure(name) : null),
       /** Asked once when the scene starts: is something else open on top (a house, the forest)? Then it waits with drawing. */
@@ -99,7 +113,7 @@ export function WorldMount({ active, act, onFail }: { active: boolean; act: (id:
   const rivals = useRivals();
   useEffect(() => {
     try { (frame.current?.contentWindow as WorldWindow | null)?.goblinWorld?.sync?.(); } catch { /* the world is still loading */ }
-  }, [p.coins, p.rating, p.adventure, p.schoolClass, p.villageHero, p.xp, p.chests, p.daily, p.dayStats, rivals.encounters, rivals.notes, rivals.shadow, active]);
+  }, [p.coins, p.rating, p.adventure, p.schoolClass, p.villageHero, p.closet, p.xp, p.chests, p.daily, p.dayStats, rivals.encounters, rivals.notes, rivals.shadow, active]);
   useEffect(() => {
     try { (frame.current?.contentWindow as WorldWindow | null)?.goblinWorld?.pause?.(!active); } catch { /* the world is still loading */ }
     if (active) frame.current?.focus({ preventScroll: true });

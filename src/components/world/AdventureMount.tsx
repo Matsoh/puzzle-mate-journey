@@ -2,12 +2,14 @@ import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as
 import { Camera, Compass, Hand, House, Map as MapIcon, Menu, Shirt, Sparkles, X } from "lucide-react";
 import type { Adventure, Hud } from "@/adventure/scene/game";
 import { GOLD } from "@/adventure/gaffelskogen";
-import { lastSpot, rememberSpot, setPlace, takeResult } from "@/adventure/session";
+import { lastSpot, rememberSpot, setPlace, takeResult, takeWish } from "@/adventure/session";
 import { MuteToggle } from "@/components/AppHeader";
-import { OUTFITS, adventureOf, adventureView, canWear, findsIn, withFind, withWear } from "@/lib/adventure";
+import { sfx } from "@/adventure/sound";
+import { adventureOf, adventureView, findsIn, withFind } from "@/lib/adventure";
 import { heroFigures, monsterFigure } from "@/lib/monster-store";
 import { getProgress, updateProgress, useProgress } from "@/lib/progress";
-import { villageHeroOf, villageKit } from "@/lib/village";
+import { villageHeroOf, villageKit, withVillageHero } from "@/lib/village";
+import { SLOTS, buy, has, itemOf, itemsIn, lookCode, lookOf, needText, wear, type Item, type Look, type Slot } from "@/lib/wardrobe";
 import { currentPals, reportOwn, usePals, wave } from "@/lib/world-pals-store";
 
 const INTRO = "goblin.adv.intro";
@@ -24,6 +26,8 @@ export function AdventureMount({ active, act, open, onFail }: { active: boolean;
   const actRef = useRef(act); actRef.current = act;
   const failRef = useRef(onFail); failRef.current = onFail;
   const p = useProgress();
+  /** Det han prøver foran speilet i garderoben, før det er kjøpt. */
+  const trying = useRef<Look | null>(null);
   // iPad kan ta grafikken fra en app som har ligget i bakgrunnen: da bygges skogen opp igjen der han sto.
   const [round, setRound] = useState(0);
   const lostAt = useRef(-1e9);
@@ -44,9 +48,9 @@ export function AdventureMount({ active, act, open, onFail }: { active: boolean;
           finds: () => findsIn(adventureOf(getProgress()), 1),
           found: (id) => updateProgress((x) => withFind(x, id)),
           figure: (name) => monsterFigure(name),
-          hero: () => { const x = getProgress(); return { kind: villageHeroOf(x), look: { ...villageKit(x), wear: adventureOf(x).wear ?? null } }; },
+          hero: () => { const x = getProgress(); return { kind: villageHeroOf(x), look: { ...villageKit(x), style: { ...lookOf(x), ...(trying.current ?? {}) } } }; },
           act: (id) => { if (alive) actRef.current(id); },
-          me: (s) => { if (alive) reportOwn(s); },
+          me: (s) => { if (alive) reportOwn({ ...s, look: lookCode(lookOf(getProgress())) }); },
           pals: () => currentPals(),
           takeResult,
           reduced: matchMedia("(prefers-reduced-motion: reduce)").matches,
@@ -62,7 +66,7 @@ export function AdventureMount({ active, act, open, onFail }: { active: boolean;
   useEffect(() => {
     if (!game) return;
     game.pause(!active);
-    if (active && !seen()) { try { localStorage.setItem(INTRO, "1"); } catch { /* privat vindu */ } game.intro(); }
+    if (active && !seen() && !document.querySelector(".ward")) { try { localStorage.setItem(INTRO, "1"); } catch { /* privat vindu */ } game.intro(); }
     if (!active) rememberSpot(game.spot());
   }, [game, active]);
   useEffect(() => { if (game && active) game.sync(); }, [game, active, p.adventure, p.villageHero, p.avatar, p.village]);
@@ -74,25 +78,26 @@ export function AdventureMount({ active, act, open, onFail }: { active: boolean;
   return (
     <section aria-label="Gaffelskogen" aria-hidden={!active} className={`game-world adv${active ? "" : " is-away"}`}>
       <div ref={box} className="adv__stage" />
-      {game ? <AdventureHud game={game} busy={!!open} /> : null}
+      {game ? <AdventureHud game={game} busy={!!open} trying={trying} /> : null}
       {!game && <div className="adv__loading" role="status"><span className="adv__loading-star" aria-hidden>★</span><strong>Gaffelskogen</strong><span>Vekker monstrene …</span></div>}
     </section>
   );
 }
 
-function AdventureHud({ game, busy }: { game: Adventure; busy: boolean }) {
+function AdventureHud({ game, busy, trying }: { game: Adventure; busy: boolean; trying: { current: Look | null } }) {
   useSyncExternalStore(game.subscribe, game.snapshot, () => 0);
   const p = useProgress();
   const hud: Hud = game.hud;
   const v = adventureView(p, p.rating);
   const [menu, setMenu] = useState(false);
+  const [ward, setWard] = useState(() => takeWish() === "wardrobe");
   const pals = usePals().filter((x) => x.zone === 0);
-  useEffect(() => { game.input.enabled = !menu && !busy; if (menu) game.input.reset(); }, [menu, busy, game]);
+  useEffect(() => { game.input.enabled = !menu && !busy && !ward; if (menu || ward) game.input.reset(); }, [menu, busy, ward, game]);
   const press = (name: "jump" | "glim" | "recenter") => ({
     onPointerDown: (e: RPointer<HTMLButtonElement>) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); game.input.button(name, true); },
     onPointerUp: () => game.input.button(name, false), onPointerCancel: () => game.input.button(name, false),
   });
-  const quiet = hud.cinema || busy, step = v.toNext ? 100 - v.toNext : 100;
+  const quiet = hud.cinema || busy || ward, step = v.toNext ? 100 - v.toNext : 100;
   return (
     <div className={`adv-hud${quiet ? " is-quiet" : ""}`}>
       <div className="adv-hud__top">
@@ -105,6 +110,7 @@ function AdventureHud({ game, busy }: { game: Adventure; busy: boolean }) {
           {pals.length > 0 && <button type="button" className="adv-round" onClick={() => { wave(); game.wave(); }} aria-label="Vink til vennene dine"><Hand /></button>}
           <button type="button" className="adv-pill" onClick={() => setPlace("village")} data-testid="adv-village"><House /><span>Landsbyen</span></button>
           <span className="adv-pill is-static" title="Mynter"><i className="adv-coin" aria-hidden />{p.coins}</span>
+          <button type="button" className="adv-round" onClick={() => setWard(true)} aria-label="Garderoben" title="Garderoben" data-testid="adv-wardrobe"><Shirt /></button>
           <span className="adv-round adv-round--mute"><MuteToggle /></span>
           <button type="button" className="adv-round" onClick={() => setMenu(true)} aria-label="Meny" data-testid="adv-menu"><Menu /></button>
         </div>
@@ -138,12 +144,13 @@ function AdventureHud({ game, busy }: { game: Adventure; busy: boolean }) {
         </div>
       )}
       {hud.cinema && !hud.banner && <button type="button" className="adv-skip" onClick={() => game.skip()}>Hopp over</button>}
-      {menu && <AdventureMenu game={game} onClose={() => setMenu(false)} />}
+      {menu && <AdventureMenu game={game} onClose={() => setMenu(false)} onWardrobe={() => { setMenu(false); setWard(true); }} />}
+      {ward && <Wardrobe game={game} trying={trying} onClose={() => setWard(false)} />}
     </div>
   );
 }
 
-function AdventureMenu({ game, onClose }: { game: Adventure; onClose: () => void }) {
+function AdventureMenu({ game, onClose, onWardrobe }: { game: Adventure; onClose: () => void; onWardrobe: () => void }) {
   const p = useProgress(), a = adventureOf(p), finds = findsIn(a, 1);
   const [flip, setFlip] = useState(game.input.flipY);
   useEffect(() => { const f = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", f); return () => window.removeEventListener("keydown", f); }, [onClose]);
@@ -154,11 +161,7 @@ function AdventureMenu({ game, onClose }: { game: Adventure; onClose: () => void
         <h2>Gaffelskogen</h2>
         <h3><MapIcon /> Reis til</h3>
         <div className="adv-menu__grid">{game.areas().map((x) => <button key={x.id} type="button" disabled={!x.open} onClick={() => { game.travel(x.id); onClose(); }}>{x.open ? x.name : "???"}<small>{x.open ? "Åpen" : "Vinn flere stjerner"}</small></button>)}</div>
-        <h3><Shirt /> Drakter</h3>
-        <div className="adv-menu__grid">
-          <button type="button" aria-pressed={!a.wear} onClick={() => updateProgress((x) => withWear(x, null))}>Vanlig<small>Slik du er</small></button>
-          {OUTFITS.map((o) => <button key={o.id} type="button" disabled={!canWear(a, o.id)} aria-pressed={a.wear === o.id} onClick={() => updateProgress((x) => withWear(x, o.id))}>{o.name}<small>{canWear(a, o.id) ? (a.wear === o.id ? "På" : "Ta på") : `${finds.bells.size} av ${o.bells} blåklokker`}</small></button>)}
-        </div>
+        <button type="button" className="adv-menu__toggle" onClick={onWardrobe}><Shirt /> Garderoben – farger, hatter og spor</button>
         <h3>♞ Gullspringere</h3>
         <ul>{GOLD.map((g) => <li key={g.id} className={finds.gold.has(g.id) ? "is-found" : ""}><b>{finds.gold.has(g.id) ? "♞" : "?"}</b>{finds.gold.has(g.id) ? g.name : g.hint}</li>)}</ul>
         <h3>Styring</h3>
@@ -166,6 +169,51 @@ function AdventureMenu({ game, onClose }: { game: Adventure; onClose: () => void
         <button type="button" className="adv-menu__toggle" aria-pressed={flip} onClick={() => { game.setFlip(!flip); setFlip(!flip); }}>Snu kamera opp/ned: {flip ? "På" : "Av"}</button>
         <p className="adv-menu__rule">Mynter og Elo vinnes bare ved brettet. Skattene i skogen gir drakter.</p>
       </div>
+    </div>
+  );
+}
+
+const TAB_ICON: Record<Slot, string> = { body: "🎨", accent: "🖌️", eye: "👁️", head: "🎩", face: "👓", neck: "🧣", back: "🎒", trail: "✨", glimt: "💡" };
+const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
+
+/**
+ * Garderoben: kameraet står foran helten som et speil. Et trykk på noe han ikke eier, er å prøve det;
+ * «Kjøp» trekker myntene (Elo røres aldri) og tar det på. Reglene ligger i src/lib/wardrobe.ts.
+ */
+function Wardrobe({ game, trying, onClose }: { game: Adventure; trying: { current: Look | null }; onClose: () => void }) {
+  const p = useProgress();
+  const [slot, setSlot] = useState<Slot>("head");
+  const [pick, setPick] = useState<string | null>(null);
+  useEffect(() => { game.mirror(true); return () => { trying.current = null; game.mirror(false); }; }, [game, trying]);
+  useEffect(() => { const f = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", f); return () => window.removeEventListener("keydown", f); }, [onClose]);
+  const on = lookOf(p)[slot] ?? null, tried = pick ? itemOf(pick) : undefined;
+  const clear = () => { trying.current = null; setPick(null); };
+  const choose = (it: Item | null) => {
+    sfx.pop();
+    if (!it) { clear(); updateProgress((x) => wear(x, slot, null)); return; }
+    if (has(p, it.id)) { clear(); updateProgress((x) => wear(x, slot, on === it.id ? null : it.id)); if (on !== it.id) game.wave(); }
+    else { trying.current = { [slot]: it.id }; setPick(it.id); }
+  };
+  const purchase = () => { if (!tried || tried.need || p.coins < tried.price) return; updateProgress((x) => buy(x, tried.id)); clear(); sfx.buy(); game.wave(); };
+  return (
+    <div className="ward" role="dialog" aria-label="Garderoben" data-testid="wardrobe">
+      <header><h2>Garderoben</h2><span className="ward__who">{(["mike", "fluffy"] as const).map((h) => <button key={h} type="button" aria-pressed={villageHeroOf(p) === h} onClick={() => { sfx.pop(); updateProgress((x) => withVillageHero(x, h)); }}>{h === "mike" ? "Mike" : "Fluffy"}</button>)}</span><span className="adv-pill is-static"><i className="adv-coin" aria-hidden />{p.coins}</span><button type="button" className="adv-round" onClick={onClose} aria-label="Lukk"><X /></button></header>
+      <nav>{SLOTS.map((s) => <button key={s.id} type="button" aria-pressed={slot === s.id} onClick={() => { clear(); setSlot(s.id); }}><span aria-hidden>{TAB_ICON[s.id]}</span>{s.name}</button>)}</nav>
+      <div className="ward__grid">
+        <button type="button" className={`ward-tile${!on && !tried ? " is-on" : ""}`} onClick={() => choose(null)}><span className="ward-icon" aria-hidden>{slot === "body" || slot === "accent" || slot === "eye" || slot === "glimt" ? "↺" : "∅"}</span><b>{slot === "body" || slot === "accent" || slot === "eye" || slot === "glimt" ? "Original" : "Ingen"}</b><small>{!on ? "På" : "Ta av"}</small></button>
+        {itemsIn(slot).map((it) => { const mine = has(p, it.id), worn = on === it.id && !tried; return (
+          <button key={it.id} type="button" className={`ward-tile${worn ? " is-on" : ""}${tried?.id === it.id ? " is-tried" : ""}${mine ? "" : " is-shop"}`} onClick={() => choose(it)} data-testid={`ward-${it.id}`}>
+            {it.color !== undefined ? <i className="ward-dot" style={{ background: hex(it.color) }} aria-hidden /> : <span className="ward-icon" aria-hidden>{it.icon}</span>}
+            <b>{it.name}</b>
+            <small>{worn ? "På" : mine ? "Har" : it.need ? "🔒 Finnes i skogen" : <><i className="adv-coin" aria-hidden /> {it.price}</>}</small>
+          </button>); })}
+      </div>
+      <footer>
+        {tried && !has(p, tried.id)
+          ? tried.need ? <p><b>{tried.name}</b> kan ikke kjøpes. {needText(tried.need)}.</p>
+            : <button type="button" className="ward__buy" disabled={p.coins < tried.price} onClick={purchase} data-testid="ward-buy">{p.coins < tried.price ? `Mangler ${tried.price - p.coins} mynter til ${tried.name}` : <>Kjøp {tried.name} · <i className="adv-coin" aria-hidden /> {tried.price}</>}</button>
+          : <p>Trykk på noe for å prøve det. Mynter vinner du ved sjakkbrettet – og å bruke dem senker aldri Elo.</p>}
+      </footer>
     </div>
   );
 }

@@ -88,7 +88,7 @@ export type Action =
   | { type: "go"; to: GamePath; boss?: string }
   | { type: "sheet"; sheet: SheetKind; arg?: string }
   /** Through the gate: the adventure forest, or back to the village. */
-  | { type: "place"; place: "forest" | "village" }
+  | { type: "place"; place: "forest" | "village"; open?: "wardrobe" }
   | { type: "none" };
 
 /** The same facts the school, the cinema and the ladder use, for the level model. */
@@ -203,6 +203,7 @@ function placeCards(i: GameInput, c: WorldCtx): Record<PlaceKey, Card[]> {
       go("kino", "▶", "Kinosalen", c.kinoSeen ? "Dagens video er sett" : `I dag: ${c.kinoTitle}`, c.kinoSeen ? { tone: "done" } : { tone: "gold" }),
     ],
     home: [
+      { id: "place:wardrobe", icon: "🎩", title: "Garderoben", sub: "Farger, hatter og spor til figuren din · i Gaffelskogen" },
       go("avatar", "☻", "Avatarverkstedet", `${p.coins ?? 0} mynter å handle for`),
       go("stats", "↗", "Fremgang", `${elo} Elo · ${Math.max(0, GOAL - elo)} igjen til ${GOAL}`),
       go("collection", "❖", "Monsterboken", "Motivene du har funnet og dem du har slått"),
@@ -261,6 +262,7 @@ export function actionOf(id: string, i: GameInput): Action {
   if (kind === "friend") return i.pals.includes(arg) ? { type: "sheet", sheet: "friend", arg } : { type: "none" };
   if (kind === "quest") { const q = dailyQuests(i.p, i.day).find((x) => x.id === arg); return q ? { type: "go", to: q.to } : { type: "none" }; }
   if (id === "gate") return { type: "go", to: ROUTES.school };
+  if (id === "place:wardrobe") return { type: "place", place: "forest", open: "wardrobe" };
   if (id === "place:forest" || id === "place:village") return { type: "place", place: id === "place:forest" ? "forest" : "village" };
   // A creature or a puzzle keeper in the adventure: only the ones that are open or already beaten.
   if (id.startsWith(ADV_PREFIX)) { const sid = id.slice(ADV_PREFIX.length); return stationOf(sid) && stationState(adventureOf(i.p), sid) !== "locked" ? { type: "sheet", sheet: "adventure", arg: sid } : { type: "none" }; }

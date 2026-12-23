@@ -40,6 +40,8 @@ export type Progress = {
   worldHidden?: boolean;
   /** Eventyret: verden, sjakkmynter i verdenen (gir Elo) og hva som er slått. Se adventure.ts. */
   adventure?: import("./adventure").AdventureState;
+  /** Garderoben: kjøpte farger og gjenstander til helten, og hva han har på seg. Se wardrobe.ts. */
+  closet?: import("./wardrobe").Closet;
   /** Village saves are scoped to the signed-in player. */
   village?: Record<string, string>;
   villageHero?: import("./village").VillageHero;

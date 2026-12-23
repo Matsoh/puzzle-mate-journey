@@ -9,10 +9,10 @@ void main(){ vec3 c=texture2D(t,vUv).rgb*4.; c+=texture2D(t,vUv+px*vec2(-1,-1)).
 const UP = /* glsl */ `varying vec2 vUv; uniform sampler2D t; uniform vec2 px;
 void main(){ vec3 c=vec3(0.); c+=texture2D(t,vUv+px*vec2(-2,0)).rgb+texture2D(t,vUv+px*vec2(2,0)).rgb+texture2D(t,vUv+px*vec2(0,2)).rgb+texture2D(t,vUv+px*vec2(0,-2)).rgb;
  c+=2.*(texture2D(t,vUv+px*vec2(-1,1)).rgb+texture2D(t,vUv+px*vec2(1,1)).rgb+texture2D(t,vUv+px*vec2(1,-1)).rgb+texture2D(t,vUv+px*vec2(-1,-1)).rgb); gl_FragColor=vec4(c/12.,1.); }`;
-const FINAL = /* glsl */ `varying vec2 vUv; uniform sampler2D t,b; uniform float bloom,fade,aspect;
+const FINAL = /* glsl */ `varying vec2 vUv; uniform sampler2D t,b; uniform float bloom,fade,aspect; uniform vec3 tint;
 vec3 film(vec3 x){ x*=.92; return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
 void main(){ vec3 c=texture2D(t,vUv).rgb; if(bloom>0.) c+=texture2D(b,vUv).rgb*bloom;
- c=film(c); float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c,c*c*(3.-2.*c),.22);
+ c=film(c)*tint; float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=mix(c,c*c*(3.-2.*c),.22);
  c*=mix(vec3(.985,.99,1.03),vec3(1.025,1.005,.975),smoothstep(.15,.8,l));
  vec2 q=(vUv-.5)*vec2(min(aspect,1.4),1.); c*=1.-.34*smoothstep(.35,1.05,length(q)); c*=1.-fade;
  c=mix(c*12.92,1.055*pow(max(c,vec3(0.)),vec3(1./2.4))-.055,step(vec3(.0031308),c));
@@ -26,10 +26,12 @@ export class Post {
   private chain: THREE.WebGLRenderTarget[] = [];
   private readonly down = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: DOWN, uniforms: { t: { value: null }, px: { value: new THREE.Vector2() }, first: { value: 0 } }, depthTest: false, depthWrite: false });
   private readonly up = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: UP, uniforms: { t: { value: null }, px: { value: new THREE.Vector2() } }, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, transparent: true });
-  private readonly final = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FINAL, uniforms: { t: { value: null }, b: { value: null }, bloom: { value: 0.5 }, fade: { value: 0 }, aspect: { value: 1 } }, depthTest: false, depthWrite: false });
+  private readonly final = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FINAL, uniforms: { t: { value: null }, b: { value: null }, bloom: { value: 0.5 }, fade: { value: 0 }, aspect: { value: 1 }, tint: { value: new THREE.Vector3(1, 1, 1) } }, depthTest: false, depthWrite: false });
   /** 0–1: ut i svart (mellom områder). */
   fade = 0;
   glow = 0.55;
+  /** Fargetone over hele bildet (stemningen i området). */
+  get tint(): THREE.Vector3 { return this.final.uniforms["tint"]!.value as THREE.Vector3; }
 
   constructor(private readonly gl: THREE.WebGLRenderer) { this.quad.frustumCulled = false; this.scene.add(this.quad); }
 

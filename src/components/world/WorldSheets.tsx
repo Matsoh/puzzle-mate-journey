@@ -7,7 +7,7 @@ import { MuteToggle } from "@/components/AppHeader";
 import { LogoutButton, SyncStatus } from "@/components/SyncStatus";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { AvatarImage } from "@/components/PlayerAvatar";
-import { getPlace, setPlace } from "@/adventure/session";
+import { askFor, getPlace, setPlace } from "@/adventure/session";
 import { ADV_PREFIX, PUZZLE_PASS, PUZZLE_SET, REMATCH_COINS, adventureOf, bossAwake, ceilingOf, eloOf, playElo, stationOf, stationState } from "@/lib/adventure";
 import type { PartKey } from "@/lib/avatar";
 import { monsterPortrait } from "@/lib/monsters";
@@ -98,7 +98,7 @@ export function useWorldSheets(): WorldController {
       if (a.to === "/stigen") void navigate({ to: "/stigen", search: { boss: a.boss } });
       else if (a.to === "/kino") void navigate({ to: "/kino", search: { klipp: undefined } });
       else void navigate({ to: a.to });
-    } else if (a.type === "place") setPlace(a.place);
+    } else if (a.type === "place") { if (a.open) askFor(a.open); setPlace(a.place); }
     else if (a.type === "sheet") {
       if (a.sheet === "encounter" && a.arg) setEnc(a.arg);
       else if (a.sheet === "shadow" && a.arg) setShadow(Number(a.arg));

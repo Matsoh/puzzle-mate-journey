@@ -45,6 +45,12 @@ export const sfx = {
   coin: (i: number) => { note(1319, { at: i * 0.055, dur: 0.06, vol: 0.05, type: "square" }); note(1760, { at: i * 0.055 + 0.045, dur: 0.16, vol: 0.05, type: "square" }); },
   /** Stjernen: en egen liten fanfare. */
   star: () => { [392, 523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => { note(f, { at: i * 0.095, dur: 0.34, vol: 0.13 }); note(f / 2, { at: i * 0.095, dur: 0.3, vol: 0.07, type: "sine" }); }); [1046.5, 1318.5, 1568].forEach((f) => note(f, { at: 0.62, dur: 1.5, vol: 0.075 })); note(130.8, { at: 0.62, dur: 1.4, vol: 0.12, type: "sine" }); },
+  /** Livet rundt: `k` er hvor nær det er (0–1). */
+  chirp: (k = 1) => { const f = 2600 + Math.random() * 900; [0, 0.09, 0.2].forEach((at, i) => note(f * (i === 1 ? 1.12 : 1), { at, to: f * 1.25, dur: 0.07, vol: 0.022 * k, type: "sine" })); },
+  flutter: (k = 1) => { for (let i = 0; i < 5; i++) setTimeout(() => noise(0.07, 0.05 * k, 1500, 700, 0.5), i * 55); },
+  plop: (k = 1) => { note(420, { to: 110, dur: 0.14, vol: 0.09 * k, type: "sine" }); noise(0.16, 0.035 * k, 2400, 900); },
+  pop: () => note(700, { to: 1250, dur: 0.07, vol: 0.06, type: "sine" }),
+  buy: () => { [988, 1319, 1568, 2093].forEach((f, i) => note(f, { at: i * 0.06, dur: 0.2, vol: 0.07, type: "square" })); note(2637, { at: 0.26, dur: 0.5, vol: 0.06, type: "sine" }); },
   gold: () => [659, 988, 1319, 1976].forEach((f, i) => note(f, { at: i * 0.08, dur: 0.5, vol: 0.09, type: "sine" })),
 };
 

@@ -10,6 +10,9 @@ export const shared = {
   uRim: { value: new THREE.Color(0xffe2b0) },
   uSky: { value: new THREE.Color(0xa9dcf5) },
   uSun: { value: new THREE.Vector3(0.45, 0.72, 0.52).normalize() },
+  /** Hvor mørke skyskyggene er (0 = ingen), og hvor sterkt det som lyser, lyser. Stemningen i hvert område stiller dem. */
+  uCloud: { value: 1 },
+  uGlow: { value: 1 },
 };
 
 export function rng(seed: number) {
@@ -25,7 +28,7 @@ float vnoise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mi
 float fbm(vec2 p){ return vnoise(p)*.55+vnoise(p*2.1+7.3)*.28+vnoise(p*4.3+1.7)*.17; }
 `;
 
-type Extra = { rim?: number; fill?: number;  sway?: number; glow?: boolean; vertex?: string; vertexHead?: string; fragmentHead?: string; color?: string; normal?: string; uniforms?: Record<string, THREE.IUniform> };
+type Extra = { rim?: number; fill?: number; /** Kode som flytter `mvPosition` (i verden) etter at eksemplaret er plassert; `iAt` er eksemplarets fot. */ world?: string;  sway?: number; glow?: boolean; vertex?: string; vertexHead?: string; fragmentHead?: string; color?: string; normal?: string; uniforms?: Record<string, THREE.IUniform> };
 /**
  * Et vanlig Lambert- eller Standard-materiale med hjørnefarger, en myk kant av lys (som får figurene til å
  * lyse opp mot bakgrunnen), og – når det trengs – vind og glød. `glow` leser attributtet med samme navn.
@@ -34,22 +37,26 @@ export function paint(base: THREE.MeshLambertMaterialParameters & { standard?: b
   const { standard, roughness, metalness, ...rest } = base;
   const m = standard ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: roughness ?? 0.72, metalness: metalness ?? 0, ...rest }) : new THREE.MeshLambertMaterial({ vertexColors: true, ...rest });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uTime: shared.uTime, uHero: shared.uHero, uRim: shared.uRim }, x.uniforms ?? {});
+    Object.assign(s.uniforms, { uTime: shared.uTime, uHero: shared.uHero, uRim: shared.uRim, uCloud: shared.uCloud, uGlow: shared.uGlow }, x.uniforms ?? {});
     s.vertexShader = s.vertexShader
-      .replace("#include <common>", `#include <common>\nuniform float uTime; uniform vec3 uHero;\n${x.glow ? "attribute float glow; varying float vGlow;" : ""}\n${x.vertexHead ?? ""}`)
-      .replace("#include <begin_vertex>", `#include <begin_vertex>\n${x.glow ? "vGlow=glow;" : ""}\n${x.sway ? swayCode(x.sway) : ""}\n${x.vertex ?? ""}`);
+      .replace("#include <common>", `#include <common>\nuniform float uTime; uniform vec3 uHero; varying vec2 vCloud;\n${x.glow ? "attribute float glow; varying float vGlow;" : ""}\n${x.vertexHead ?? ""}`)
+      .replace("#include <begin_vertex>", `#include <begin_vertex>\n${x.glow ? "vGlow=glow;" : ""}\n${x.sway ? swayCode(x.sway) : ""}\n${x.vertex ?? ""}`)
+      // Skyskyggene trenger stedet i verden.
+      .replace("#include <fog_vertex>", "#include <fog_vertex>\n{ vec4 cw=vec4(transformed,1.);\n#ifdef USE_INSTANCING\ncw=instanceMatrix*cw;\n#endif\nvCloud=(modelMatrix*cw).xz; }");
+    if (x.world) s.vertexShader = s.vertexShader.replace("#include <project_vertex>", `vec4 mvPosition=instanceMatrix*vec4(transformed,1.); vec3 iAt=(instanceMatrix*vec4(0.,0.,0.,1.)).xyz;\n${x.world}\nmvPosition=modelViewMatrix*mvPosition; gl_Position=projectionMatrix*mvPosition;`);
     s.fragmentShader = s.fragmentShader
-      .replace("#include <common>", `#include <common>\nuniform float uTime; uniform vec3 uRim;\n${x.glow ? "varying float vGlow;" : ""}\n${x.fragmentHead ?? ""}`)
+      .replace("#include <common>", `#include <common>\nuniform float uTime; uniform vec3 uRim; uniform float uCloud,uGlow; varying vec2 vCloud;\nfloat cl21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }\nfloat clN(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(cl21(i),cl21(i+vec2(1,0)),f.x),mix(cl21(i+vec2(0,1)),cl21(i+vec2(1,1)),f.x),f.y); }\n${x.glow ? "varying float vGlow;" : ""}\n${x.fragmentHead ?? ""}`)
       .replace("#include <color_fragment>", `#include <color_fragment>\n${x.color ?? ""}`)
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>\n${x.normal ?? ""}`)
       .replace("#include <opaque_fragment>", `
         float rimF = pow(1. - saturate(dot(normalize(normal), normalize(vViewPosition))), 3.);
         outgoingLight += uRim * diffuseColor.rgb * rimF * ${(x.rim ?? 0.35).toFixed(3)} * (.35 + .65 * saturate((inverseTransformDirection(normal, viewMatrix)).y + .3));
         ${x.fill ? `outgoingLight += diffuseColor.rgb * vec3(.86,.95,1.) * ${x.fill.toFixed(3)};` : ""}
-        ${x.glow ? "outgoingLight += diffuseColor.rgb * vGlow * 1.9;" : ""}
+        { vec2 cq=vCloud*.03+vec2(uTime*.022,uTime*.013); float cn=clN(cq)*.62+clN(cq*2.3+7.)*.38; outgoingLight*=mix(vec3(1.),vec3(.66,.72,.86),smoothstep(.5,.3,cn)*uCloud*.62); }
+        ${x.glow ? "outgoingLight += diffuseColor.rgb * vGlow * 1.9 * uGlow;" : ""}
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => JSON.stringify([!!standard, x.rim, x.fill, x.sway, x.glow, x.vertex, x.vertexHead, x.fragmentHead, x.color, x.normal]);
+  m.customProgramCacheKey = () => JSON.stringify([!!standard, x.rim, x.fill, x.world, x.sway, x.glow, x.vertex, x.vertexHead, x.fragmentHead, x.color, x.normal]);
   return m;
 }
 const swayCode = (k: number) => `

@@ -2,7 +2,7 @@
 // å gli mellom to sett – og mellom to klipp når bevegelsen skifter, så figurene aldri «hopper» fra gå til stå.
 import * as THREE from "three";
 import { sampleClip, type MonsterMesh } from "@/lib/monster-mesh";
-import { paint } from "./kit";
+import { NOISE, paint } from "./kit";
 
 /** sRGB → lineær, for hjørnefargene. */
 const LINEAR = Float32Array.from({ length: 256 }, (_, i) => new THREE.Color().setRGB(i / 255, 0, 0, THREE.SRGBColorSpace).r);
@@ -42,9 +42,14 @@ export class Figure {
   private clip = "";
   private blend = 1;
 
-  constructor(readonly data: MonsterMesh, material: THREE.Material = figurePaint()) {
+  /** Egne farger (heltene kan farges om): samme form som de andre, men med sin egen fargeliste. */
+  private readonly own: THREE.BufferGeometry | null = null;
+
+  constructor(readonly data: MonsterMesh, material: THREE.Material = figurePaint(), ownColours = false) {
     this.joints = new Joints(data.joints);
-    this.mesh = new THREE.SkinnedMesh(geometryOf(data), material);
+    let geo = geometryOf(data);
+    if (ownColours) { const base = geo; geo = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(base.attributes)) geo.setAttribute(k, a); geo.setIndex(base.index); geo.setAttribute("color", (base.attributes["color"] as THREE.BufferAttribute).clone()); geo.boundingSphere = base.boundingSphere; this.own = geo; }
+    this.mesh = new THREE.SkinnedMesh(geo, material);
     this.mesh.bindMode = THREE.DetachedBindMode;
     this.mesh.bind(this.joints, new THREE.Matrix4());
     this.mesh.boundingSphere = this.mesh.geometry.boundingSphere!;
@@ -53,6 +58,13 @@ export class Figure {
     this.pose.set(data.matrices.subarray(0, data.joints * 12));
     this.group.add(this.mesh);
     this.commit();
+  }
+  /** Farg om: `pick` får leddet og fargen (0–255) til hvert hjørne og gir ny farge, eller null for originalen. */
+  recolor(pick: (joint: number, r: number, g: number, b: number) => [number, number, number] | null) {
+    if (!this.own) return;
+    const m = this.data, col = this.own.attributes["color"] as THREE.BufferAttribute;
+    for (let v = 0; v < m.verts; v++) { const r = m.rgba[v * 4]!, g = m.rgba[v * 4 + 1]!, b = m.rgba[v * 4 + 2]!, n = pick(m.skinIndex[v * 4]!, r, g, b); col.setXYZ(v, LINEAR[Math.round(n ? n[0] : r)]!, LINEAR[Math.round(n ? n[1] : g)]!, LINEAR[Math.round(n ? n[2] : b)]!); }
+    col.needsUpdate = true;
   }
   has(name: string) { return this.data.clips.some((c) => c.name === name); }
 
@@ -90,4 +102,6 @@ export class Figure {
   dispose() { this.joints.dispose(); (this.mesh.material as THREE.Material).dispose(); }
 }
 const E = new THREE.Euler(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), M = new THREE.Matrix4();
+/** Heltene er sydd av filt og plysj: matt, lodden i kanten, og med fibre man ser på nært hold. */
+export const feltPaint = () => paint({ standard: true, roughness: 0.92 }, { glow: true, rim: 1.2, fill: 0.36, vertexHead: "varying vec3 vBind;", vertex: "vBind=position;", fragmentHead: `varying vec3 vBind; ${NOISE}`, color: "float fz=vnoise(vBind.xy*44.+vBind.z*19.)*.55+vnoise(vBind.zy*97.+3.)*.45; diffuseColor.rgb*=.82+.34*fz;" });
 export const figurePaint = () => paint({ standard: true, roughness: 0.62 }, { glow: true, rim: 0.9, fill: 0.2 });

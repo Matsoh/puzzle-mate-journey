@@ -2332,6 +2332,13 @@ const parts=Object.fromEntries(batches.map(b=>[b.id,b]));
 // hero meshes: the same vertex buffers with their own transforms (reuse, like the building blocks).
 // Who they are and where they stand comes from host.pals(); this file only draws and smooths.
 // The posing in posePals mirrors the hero's (arrange, outfit, poseFluffy) – change them together.
+// Set by the renderer: the vertex array of a hero part in a given colour choice (see tintVao there).
+let tintVao=null;
+function dressHero(){
+ if(!tintVao)return;let tone=0;try{tone=host?.tone?.()|0}catch{}
+ for(const n of mikeMeshes)parts[n].vao=tintVao(parts[n],'mike',tone);
+ for(const b of catMeshes)b.vao=tintVao(b,'fluffy',tone);
+}
 const palMeshNames=[...mikeMeshes,'boot1','boot-1','crownKit','cape',...catMeshes.map(b=>b.id)];
 const pals=Array.from({length:4},(_,r)=>{
  const set={};
@@ -2354,7 +2361,7 @@ function palSync(now){
   const p=pals.find(p=>p.id===q.id)||pals.find(p=>!p.id);
   if(!p)continue;
   const fresh=p.id!==q.id||p.zone!==q.zone;
-  Object.assign(p,{id:q.id,name:String(q.name||'Venn'),zone:q.zone,live:q.zone===state.zone,tx:+q.x||0,tz:+q.z||0,tface:+q.face||0,walking:!!q.moving,wave:!!q.wave,hero:q.hero==='fluffy'?'fluffy':'mike',boots:!!q.boots,crown:!!q.crown,cloak:!!q.cloak});
+  Object.assign(p,{id:q.id,name:String(q.name||'Venn'),zone:q.zone,live:q.zone===state.zone,tx:+q.x||0,tz:+q.z||0,tface:+q.face||0,walking:!!q.moving,wave:!!q.wave,hero:q.hero==='fluffy'?'fluffy':'mike',boots:!!q.boots,crown:!!q.crown,cloak:!!q.cloak,tone:q.tone|0});
   if(fresh){p.x=p.tx;p.z=p.tz;p.face=p.tface;p.moving=0}
  }
 }
@@ -2379,7 +2386,7 @@ function posePals(t){
   const lift=terrainAt(x,z)+abs(sin(stride))*.095*moving+.013*sin(t*3.5+p.phase)+hop;
   const tx=x+sin(stride)*moving*.051*cos(face),tz=z-sin(stride)*moving*.051*sin(face);
   const fluffy=p.hero==='fluffy';
-  for(const n of palMeshNames){const b=S[n];b.vao=b.src.vao;b.hidden=false}
+  for(const n of palMeshNames){const b=S[n];b.vao=tintVao?tintVao(b.src,p.hero,p.tone):b.src.vao;b.hidden=false}
   for(const b of catMeshes)S[b.id].hidden=!fluffy;
   for(const n of ['mike','eye','pupil']){
    const gaze=n==='pupil'?.018*sin(t*2+p.phase):0;
@@ -2597,6 +2604,27 @@ function renderer(gl){
    g.enableVertexAttribArray(i);g.vertexAttribPointer(i,i===3?1:3,g.FLOAT,false,40,12*i)
   }
  }
+ // Colours from the wardrobe. The app decides every colour (host.tint); this file only keeps a re-coloured copy
+ // of a hero part per colour choice ("tone"), for the player and for friends alike. Tone 0 is the original.
+ const tones=new Map();
+ tintVao=(src,who,tone)=>{
+  if(!src.base)src.base=src.vao;
+  if(!tone||!host?.tint)return src.base;
+  const key=src.id+'|'+who+'|'+tone;let vao=tones.get(key);
+  if(!vao){
+   const v=new Float32Array(src.verts);let changed=false;
+   try{for(let i=0;i<v.length;i+=10){const c=host.tint(who,src.id,v[i+6],v[i+7],v[i+8],tone);if(c){v[i+6]=c[0];v[i+7]=c[1];v[i+8]=c[2];changed=true}}}catch{changed=false}
+   vao=src.base;
+   if(changed){
+    vao=g.createVertexArray();g.bindVertexArray(vao);
+    g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());g.bufferData(g.ARRAY_BUFFER,v,g.STATIC_DRAW);
+    for(let i=0;i<4;i++){g.enableVertexAttribArray(i);g.vertexAttribPointer(i,i===3?1:3,g.FLOAT,false,40,12*i)}
+    g.bindVertexArray(null)
+   }
+   tones.set(key,vao)
+  }
+  return vao
+ };
  const size=2048,T=g.TEXTURE_2D;
  function tex(unit,filter,wrap){
   const tx=g.createTexture();g.activeTexture(g.TEXTURE0+unit);g.bindTexture(T,tx);
@@ -3966,6 +3994,7 @@ window.goblinWorld={
  sync(){
   hostState=null;
   try{town=loadVillage();updateTown()}catch{}
+  try{dressHero()}catch{}
   if(inTown())roadHeader();
   if(townPanel.open&&hostPanel){const y=townPanel.scrollTop,again=hostPanel;again();townPanel.scrollTop=y}
  },
@@ -4432,6 +4461,7 @@ function start(){
  const gl=canvas.getContext('webgl2',{alpha:false,antialias:true,powerPreference:'high-performance'});
  if(!gl)throw Error('WebGL 2 mangler');
  const render=renderer(gl);let last=performance.now(),t=0;
+ try{dressHero()}catch{}
  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
  travel(2,true);soundButton();
  let chord=0,nextSound=6;

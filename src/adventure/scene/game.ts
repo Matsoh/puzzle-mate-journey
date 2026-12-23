@@ -4,10 +4,11 @@ import * as THREE from "three";
 import type { AdventureView, StationView } from "@/lib/adventure";
 import type { MonsterMesh } from "@/lib/monster-mesh";
 import type { MonsterFigure } from "@/lib/monster-store";
+import { colorOf, lookFromCode } from "@/lib/wardrobe";
 import type { Pal } from "@/lib/world-pals";
 import { eyeOf, newRig, recenter, stepRig, toWorld, type Rig } from "../camera-rig";
 import { FEEL, ease, newHero, runHero, wrap, type HeroEvent, type HeroState } from "../controller";
-import { applaud, bonk, newCreature, stepCreature, talk, type Creature, type Scene } from "../creature";
+import { answer, applaud, bonk, newCreature, stepCreature, talk, type Creature, type Scene } from "../creature";
 import { ROUNDS, SIZE, aimHop, danger, hops, isDanger, isFork, type Sq } from "../forkboard";
 import { AREAS, BELLS, BOARD, GAFFELSKOGEN, GATES, GOLD, HOMES, LANTERN, LIGHTS, PATH, areaAt, openGates, pathDistance, type Area } from "../gaffelskogen";
 import { Ground } from "../ground";
@@ -17,6 +18,7 @@ import { Music, sfx } from "../sound";
 import { Figure } from "./figure";
 import { buildForest, star, type Forest } from "./forest";
 import { HeroRig, type HeroLook } from "./hero";
+import { Life, type LifeEvent } from "./life";
 import { at, cells, instanced, knightGeometry, merge, mixed, paint, pieceGeometry, shared, tint } from "./kit";
 import { Grass, Water, sky, terrain } from "./land";
 import { Particles, pollen } from "./particles";
@@ -43,7 +45,7 @@ export type Hud = {
   bells: number; gold: number; timer: { left: number; got: number; of: number } | null; board: { round: number; hops: number } | null; guiding: boolean; cinema: boolean; stick: { x: number; y: number; dx: number; dy: number } | null; pad: boolean;
 };
 
-type Actor = { c: Creature; home: (typeof HOMES)[number]; view: StationView | null; figure: Figure | null; data: MonsterFigure | null; group: THREE.Group; tag: HTMLDivElement; seen: string; rise: number; bubble: string; bubbleAt: number };
+type Actor = { c: Creature; home: (typeof HOMES)[number]; view: StationView | null; figure: Figure | null; data: MonsterFigure | null; group: THREE.Group; tag: HTMLDivElement; seen: string; rise: number; bubble: string; bubbleAt: number; reply: string; replyAt: number };
 type Shot = { px: number; py: number; pz: number; lx: number; ly: number; lz: number };
 type Step = { secs: number; start?: () => void; during?: (k: number, dt: number) => void; end?: () => void; cam?: (k: number) => Shot };
 type Orb = { mesh: THREE.Object3D; x: number; y: number; z: number; id: string; taken: number };
@@ -56,6 +58,14 @@ const BARKS: Record<string, string[]> = {
 /** I skogen er monstrene større enn på torget: de skal vises bak Mike. */
 const BIG = 1.32;
 const wait = (secs: number): Step => ({ secs });
+const pick = <T,>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)]!;
+/** Det de mumler for seg selv – hver sin personlighet, som også er måten de spiller på. */
+const HABITS: Record<string, string[]> = {
+  "w1:nubb": ["Hvor la jeg tårnet?", "Hm? Hva?", "Å ja! … Nei."], "w1:slimo": ["Nam, bønder!", "Blubb.", "Sulten …"], "w1:hoppsan": ["Hopp, hopp!", "To fram, én til siden!"], "w1:pigg": ["GRR!", "ANGRIP!", "Utvikling er for pyser!"],
+  "w1:kvekk": ["Kvekk.", "Bytte? Bytte!"], "w1:storsopp": ["…", "Jeg venter."], "w1:pipp": ["Pip pip!", "Jeg ser alt herfra!"], "w1:gorm": ["GORM STERK!", "HA!"],
+  "w1:gaffel": ["Hm, hm …", "To mål, én brikke."], "w1:binding": ["Sitter den fast?", "Hm, hm …"], "w1:matt": ["Matt i to …", "Sjakk først."], "w1:skog": ["Skogen hvisker.", "Hm, hm …"], "w1:boss": ["Hvem våger?", "Skogen er min."],
+};
+const CHATS = ["Så du det trekket?", "Bla, bla, bla!", "Hihi!", "♪ ♫ ♪", "Han er god, han der."], ANSWERS = ["Ja, ja!", "Næh!", "Hihi.", "Sier du det?", "♪"];
 
 export class Adventure {
   readonly hud: Hud = { ready: false, area: "", title: null, prompt: null, banner: null, say: null, bells: 0, gold: 0, timer: null, board: null, guiding: false, cinema: false, stick: null, pad: false };
@@ -70,6 +80,9 @@ export class Adventure {
   private readonly grass: Grass;
   private readonly water: Water;
   private readonly fx = new Particles();
+  private readonly hemi = new THREE.HemisphereLight(0xc4e2ff, 0x8f9a62, 2.15);
+  private readonly life: Life;
+  private readonly lifeEvents: LifeEvent[] = [];
   readonly input: Input;
   private readonly music = new Music();
   private hero: HeroState; private rig: Rig; private body: HeroRig;
@@ -86,6 +99,7 @@ export class Adventure {
   private readonly pieces: THREE.Group;
   private board: { round: number; at: Sq; from: Sq; to: Sq | null; t: number; hops: number; aim: Sq | null; done: number; shake: number } | null = null;
   private readonly pony: THREE.Mesh;
+  private glimBody!: THREE.Mesh;
   private readonly starMesh: THREE.Mesh;
   private script: Step[] = []; private stepAt = 0; private stepT = 0; private shot: Shot | null = null; private camMix = 0;
   private focus: Actor | null = null;
@@ -106,7 +120,7 @@ export class Adventure {
 
     // Lys: varm sol, blå himmel som fyll, og en dis som gir dybde uten å skjule ruinen.
     const fog = new THREE.FogExp2(0xbfe3ea, 0.0074); this.scene.fog = fog;
-    this.scene.add(new THREE.HemisphereLight(0xc4e2ff, 0x8f9a62, 2.15), this.sun, this.sun.target);
+    this.scene.add(this.hemi, this.sun, this.sun.target);
     this.sun.castShadow = true; this.sun.shadow.camera.near = 1; this.sun.shadow.camera.far = 120; this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.05; this.sun.shadow.radius = 2.2;
     const S = 26; Object.assign(this.sun.shadow.camera, { left: -S, right: S, top: S, bottom: -S });
 
@@ -117,6 +131,7 @@ export class Adventure {
     this.grass = new Grass(this.ground, small ? 5 : 8); this.scene.add(this.grass.group);
     this.water = new Water(this.ground); this.water.uniforms.fogColor.value.copy(fog.color); this.water.uniforms.fogDensity.value = fog.density; this.scene.add(this.water.group);
     this.scene.add(this.fx.points, pollen(small ? 260 : 420), this.rays());
+    this.life = new Life(this.ground, small); this.scene.add(this.life.group);
 
     // Skattene.
     const bell = merge([
@@ -134,13 +149,14 @@ export class Adventure {
     this.pieces = new THREE.Group(); this.scene.add(this.pieces);
 
     // Glimt, ildflua som er med overalt.
-    const g = this.glim.group; g.add(new THREE.Mesh(merge([tint(at(new THREE.SphereGeometry(0.15, 14, 10), 0, 0, 0, 0, 0, 0, [1, 1.15, 1]), 0xffd65c, 2.2), ...[-1, 1].map((s) => tint(at(new THREE.SphereGeometry(0.16, 9, 6), s * 0.18, 0.1, -0.03, 0, 0, s * 0.5, [1, 0.62, 0.22]), 0xfff6d8, 1))]), paint({}, { glow: true }))); this.scene.add(g);
+    const g = this.glim.group; this.glimBody = new THREE.Mesh(tint(at(new THREE.SphereGeometry(0.15, 14, 10), 0, 0, 0, 0, 0, 0, [1, 1.15, 1]), 0xffffff, 2.2), paint({ vertexColors: false, color: 0xffd65c }, { glow: true }));
+    g.add(this.glimBody, new THREE.Mesh(merge([-1, 1].map((s) => tint(at(new THREE.SphereGeometry(0.16, 9, 6), s * 0.18, 0.1, -0.03, 0, 0, s * 0.5, [1, 0.62, 0.22]), 0xfff6d8, 1))), paint({}, { glow: true }))); this.scene.add(g);
 
     // Figurene.
     this.actors = HOMES.map((home, i) => {
       const y = this.ground.floor(home.x, home.z, 99, 0).y, tag = document.createElement("div"); tag.className = "adv-tag"; tag.hidden = true; this.tags.append(tag);
       const c = newCreature(home.station, home.temper, home.x, home.temper === "king" ? 13.5 : y, home.z, home.roam, i + 3), group = new THREE.Group(); group.visible = false; this.scene.add(group);
-      return { c, home, view: null, figure: null, data: null, group, tag, seen: "", rise: 0, bubble: "", bubbleAt: 0 };
+      return { c, home, view: null, figure: null, data: null, group, tag, seen: "", rise: 0, bubble: "", bubbleAt: 0, reply: "", replyAt: 0 };
     });
     const h = port.hero(); this.heroes = heroes; this.body = new HeroRig(heroes[h.kind], h.kind); this.scene.add(this.body.group);
     const spot = from && this.reachable(from) ? from : this.arrival(this.bestArea());
@@ -244,7 +260,7 @@ export class Adventure {
     this.t += dt; const f = this.input.read(dt), h = this.hero;
     if (f.pad !== this.hud.pad && f.pad) this.set({ pad: true });
     this.ground.tick(this.t, dt);
-    const scripted = this.runScript(dt), busy = scripted || !!this.focus;
+    const scripted = this.runScript(dt), busy = scripted || !!this.focus || this.mirrorOn;
     if (this.board) this.stepBoard(f, dt);
     else {
       const look = this.port.hero().look, dir = busy ? { x: 0, z: 0 } : this.runTo(f, dt) ?? toWorld(this.rig, f.right, f.up);
@@ -255,12 +271,16 @@ export class Adventure {
     }
     if (f.recenter) recenter(this.rig, h);
     this.stepActors(dt); this.stepGlim(dt); this.stepTreasure(dt); this.stepWorld(dt); this.stepPals(dt);
+    this.stepLife(dt);
     this.findPrompt();
     if ((f.act || this.tapped(f.taps)) && !busy) this.act();
     this.stepCamera(f, dt);
     this.stepped += dt;
     const look = this.port.hero().look;
     this.body.group.position.set(h.x, h.y + (this.board ? 1.02 : 0), h.z);
+    this.body.rest = !busy && !this.board; this.body.gaze = this.gazeAt();
+    if (this.body.doze > 0.6 && Math.random() < dt * 0.7) this.fx.add({ x: h.x + 0.3, y: h.y + 1.5, z: h.z, vx: 0.25, vy: 0.55, size: 0.32, life: 2.2, kind: 0, color: 0xcfe2ff, drag: 0.1 });
+    const glim = colorOf(look.style?.glimt) ?? 0xffd65c; if (glim !== this.glimHex) { this.glimHex = glim; (this.glimBody.material as THREE.MeshLambertMaterial).color.setHex(glim); }
     this.body.update(this.board ? { vx: 0, vz: 0, vy: 0, face: h.face, grounded: true, jumping: 0, lifted: false, air: 0 } : { vx: h.vx, vz: h.vz, vy: h.vy, face: h.face, grounded: h.grounded, jumping: h.jumping, lifted: h.lifted, air: h.air }, this.t, dt, look);
     this.fx.update(dt); this.labels(dt);
     this.music.mood = areaAt(h.x, h.z).id === "ruin" ? 1 : 0; this.music.update(!this.paused);
@@ -288,7 +308,7 @@ export class Adventure {
       if (e.type === "jump") { sfx.jump(e.n); this.fx.ring(h.x, h.y, h.z, 7 + e.n * 2, 1.6 + e.n * 0.5, wading ? 0xd8fbff : 0xf3e4c0); if (e.n === 3) this.fx.burst(10, h.x, h.y + 0.5, h.z, 2.2, { kind: 2, color: 0xffe07a, size: 0.34, life: 0.6 }); }
       if (e.type === "land") { sfx.land(e.speed); this.body.kick(-2.2 - e.speed * 0.24); this.fx.ring(h.x, h.y, h.z, 9, 1.2 + e.speed * 0.14, wading ? 0xd8fbff : 0xf3e4c0); }
       if (e.type === "bounce") { sfx.bounce(); this.body.kick(4.5); const cap = this.forest.caps.get(e.solid.id); if (cap) cap.squash = 1; this.fx.burst(12, h.x, h.y + 0.1, h.z, 2.6, { kind: 0, color: 0xffd0b0, size: 0.4, life: 0.7, drag: 1.5 }); this.fx.burst(6, h.x, h.y + 0.2, h.z, 3, { kind: 2, color: 0xfff0a0, size: 0.3 }); }
-      if (e.type === "lift") { sfx.lift(); for (let i = 0; i < 14; i++) { const a = (i / 14) * 6.283; this.fx.add({ x: h.x + Math.sin(a) * 0.7, y: h.y + 0.5, z: h.z + Math.cos(a) * 0.7, vx: Math.cos(a) * 2, vz: -Math.sin(a) * 2, vy: 0.6, kind: 1, color: 0xffd65c, size: 0.36, life: 0.45 }); } }
+      if (e.type === "lift") { sfx.lift(); for (let i = 0; i < 14; i++) { const a = (i / 14) * 6.283; this.fx.add({ x: h.x + Math.sin(a) * 0.7, y: h.y + 0.5, z: h.z + Math.cos(a) * 0.7, vx: Math.cos(a) * 2, vz: -Math.sin(a) * 2, vy: 0.6, kind: 1, color: this.glimHex, size: 0.36, life: 0.45 }); } }
       if (e.type === "skid") { this.fx.ring(h.x, h.y, h.z, 6, 1.7); sfx.step(); }
       if (e.type === "splash") { sfx.splash(); this.fx.burst(30, e.x, e.y + 0.1, e.z, 4.6, { kind: 0, color: 0xe6fdff, size: 0.36, gravity: 12, life: 0.8, drag: 0.4 }); this.fx.ring(h.x, h.y, h.z, 10, 2, 0xd8fbff); this.rig.x = h.x; this.rig.z = h.z; }
     }
@@ -297,8 +317,38 @@ export class Adventure {
       this.gestureT += speed * 0.016;
       if (this.gestureT > 0.62) { this.gestureT = 0; sfx.step(); const c = wading ? 0xe6fdff : pathDistance(h.x, h.z) < 1.4 ? 0xeed9ad : 0xb9e07a; this.fx.add({ x: h.x - h.vx * 0.05, y: h.y + 0.12, z: h.z - h.vz * 0.05, vy: 0.7, vx: -h.vx * 0.1, vz: -h.vz * 0.1, size: 0.34, life: 0.42, grow: 0.8, color: c, drag: 2 }); }
     }
-    if (this.hud.gold >= GOLD.length && speed > 3 && this.t > this.trail) { this.trail = this.t + 0.05; this.fx.add({ x: h.x, y: h.y + 0.3 + Math.random(), z: h.z, vy: 0.4, kind: 2, color: 0xffd24a, size: 0.26, life: 0.8 }); }
-    void look;
+    // Sporet fra garderoben.
+    const trail = look.style?.trail;
+    if (trail && speed > 2.6 && this.t > this.trailAt) {
+      this.trailAt = this.t + (trail === "regnbue" ? 0.028 : 0.06); const x = h.x + (Math.random() - 0.5) * 0.5, y = h.y + 0.2 + Math.random() * 0.8, z = h.z + (Math.random() - 0.5) * 0.5;
+      if (trail === "blader") this.fx.add({ x, y, z, vx: -h.vx * 0.1, vy: 0.7, vz: -h.vz * 0.1, kind: 3, color: pick([0x9bd34f, 0xf0b040, 0xe07a3a]), size: 0.17, life: 1.6, drag: 1, gravity: 1.3 });
+      else if (trail === "bobler") this.fx.add({ x, y, z, vy: 0.9, kind: 0, color: 0xd6f1ff, size: 0.2 + Math.random() * 0.16, life: 1.3, gravity: -0.7, drag: 0.8 });
+      else if (trail === "stjerner") this.fx.add({ x, y, z, vy: 0.3, kind: 2, color: 0xfff0a0, size: 0.28, life: 0.8 });
+      else if (trail === "regnbue") this.fx.add({ x: h.x, y: h.y + 0.4, z: h.z, kind: 1, color: C1.setHSL((this.t * 0.8) % 1, 1, 0.6).getHex(), size: 0.46, life: 0.75 });
+      else this.fx.add({ x, y, z, vy: 0.4, kind: 2, color: 0xffd24a, size: 0.26, life: 0.8 });
+    }
+  }
+
+  private trailAt = 0; private glimHex = 0xffd65c; private glances = 0;
+  /** Hva helten ser på: et våkent monster i nærheten, en skatt, eller – når han står stille – deg. */
+  private gazeAt(): { x: number; y: number; z: number } | null {
+    const h = this.hero; let best: { x: number; y: number; z: number } | null = null, near = 9;
+    for (const a of this.actors) { if (!a.data || a.c.mode === "sleep") continue; const d = Math.hypot(a.c.x - h.x, a.c.z - h.z); if (d < near) { near = d; best = { x: a.c.x, y: a.c.y + a.data.tall * 0.75, z: a.c.z }; } }
+    if (best) return best;
+    for (const o of this.golds) if (o.mesh.visible && Math.hypot(o.x - h.x, o.z - h.z) < 7) return o;
+    near = 4.5; for (const b of this.bellAt) { if (b.gone) continue; const d = Math.hypot(b.x - h.x, b.z - h.z); if (d < near) { near = d; best = b; } }
+    if (best) return best;
+    if (Math.hypot(h.vx, h.vz) > 0.3) { this.glances = this.t + 2.5; return null; }
+    return (this.t - this.glances) % 6 < 2.2 ? this.camera.position : null;
+  }
+  private mirrorOn = false;
+  /** Garderoben: kameraet stiller seg foran helten, som et speil. */
+  mirror(on: boolean) {
+    if (on === this.mirrorOn) return; this.mirrorOn = on; this.leaveBoard();
+    if (!on) { this.shot = null; return; }
+    const h = this.hero, a = this.freeView(h.face, 4.4), wide = this.camera.aspect > 1, sx = Math.cos(a), sz = -Math.sin(a), off = wide ? 1.15 : 0;
+    h.face = a; h.vx = h.vz = 0;
+    this.shot = { px: h.x + Math.sin(a) * (wide ? 4 : 4.8), py: h.y + 1.35, pz: h.z + Math.cos(a) * (wide ? 4 : 4.8), lx: h.x + sx * off, ly: h.y + (wide ? 0.95 : 0.2), lz: h.z + sz * off };
   }
 
   /** Lander han på hodet til en skapning, spretter han videre – og den ler av det. */
@@ -315,16 +365,26 @@ export class Adventure {
   private bark(a: Actor, text: string, secs = 2.4) { a.bubble = text; a.bubbleAt = this.t + secs; }
   private stepActors(dt: number) {
     const h = this.hero, g = this.ground;
-    const scene: Scene = { heroX: h.x, heroY: h.y, heroZ: h.z, rnd: Math.random, floor: (x, z, y) => g.floor(x, z, y + 0.4, 0.4).y,
+    const scene: Scene = { heroX: h.x, heroY: h.y, heroZ: h.z, rnd: Math.random, heroUp: !h.grounded && h.air > 0.22 && !this.board, floor: (x, z, y) => g.floor(x, z, y + 0.4, 0.4).y,
       clear: (x, z, y) => { const p = g.push(x, z, y, 0.6, 1.3), t = g.terrain(p.x, p.z); return { x: p.x, z: p.z, ok: t > g.waterAt(p.x, p.z) - 0.35 && Math.abs(t - y) < 0.9 && g.slope(p.x, p.z).tan < 0.95 }; } };
     for (const a of this.actors) {
       const v = a.view, c = a.c; if (!v) continue;
       if (!a.data) { const got = this.port.figure(v.figure); a.data = got && { ...got, tall: got.tall * BIG }; if (a.data) { a.figure = new Figure(a.data); a.group.add(a.figure.group); a.group.visible = true; } else continue; }
       const far = Math.hypot(h.x - c.x, h.z - c.z), d = a.data;
       a.rise = Math.min(1, a.rise + dt * 1.6);
+      // Nærmeste våkne nabo, til en prat.
+      scene.buddy = null; let nb: Actor | null = null, nd = 5.4;
+      for (const o of this.actors) if (o !== a && o.data && o.c.mode !== "sleep" && Math.abs(o.c.y - c.y) < 1.6) { const q = Math.hypot(o.c.x - c.x, o.c.z - c.z); if (q < nd) { nd = q; nb = o; } }
+      if (nb) scene.buddy = { x: nb.c.x, z: nb.c.z };
+      if (a.reply && this.t >= a.replyAt) { this.bark(a, a.reply, 2); a.reply = ""; }
       for (const e of stepCreature(c, scene, dt)) {
         if (far > 26) continue;
         const k = far < 14;
+        if (e === "fidget" && far < 16) this.bark(a, pick(HABITS[c.id] ?? ["…"]), 2);
+        if (e === "gasp" && k) this.bark(a, pick(["Oi!", "Wow!", "Så høyt!"]), 1.4);
+        if (e === "follow" && k) { this.bark(a, pick(["Vent på meg!", "Jeg blir med!", "Hvor skal vi?"]), 2.4); sfx.pop(); }
+        if (e === "bye" && k) this.bark(a, pick(["Ha det, mester!", "Lykke til!", "Slå dem alle!"]), 2.4);
+        if (e === "chat" && far < 18) { this.bark(a, pick(CHATS), 2.2); if (nb && answer(nb.c, c.x, c.z)) { nb.reply = pick(ANSWERS); nb.replyAt = this.t + 1.3; } }
         if (e === "notice" && k) { sfx.notice(); this.bark(a, BARKS[c.id]?.[0] ?? "Hei!"); this.fx.burst(5, c.x, c.y + d.tall + 0.2, c.z, 1.6, { kind: 2, color: 0xfff07a, size: 0.36 }); }
         if (e === "wave" && k) this.bark(a, BARKS[c.id]?.[1] ?? BARKS[c.id]?.[0] ?? "Skal vi spille?", 3.2);
         if (e === "land" && far < 18) this.fx.ring(c.x, c.y, c.z, 5, 1);
@@ -336,7 +396,8 @@ export class Adventure {
       const near = Math.min(1.05, d.tall * 0.36) + FEEL.radius * 0.7; if (!this.board && far < near && Math.abs(h.y - c.y) < d.tall * 0.8 && far > 0.01) { const k = (near - far) / far, p = g.push(h.x + (h.x - c.x) * k, h.z + (h.z - c.z) * k, h.y, FEEL.radius, FEEL.height); h.x = p.x; h.z = p.z; }
       const visible = (far < 70 || c.temper === "king") && (this.scripted !== null || Math.hypot(this.camera.position.x - c.x, this.camera.position.z - c.z) > (c.temper === "king" ? d.tall * 1.15 : 2.6)); a.group.visible = visible; if (!visible) continue;
       const king = c.temper === "king", sleep = c.mode === "sleep", pop = 1 - Math.pow(1 - a.rise, 3), s = (d.tall / d.height) * pop * (king ? 1.75 : 1) * (1 + 0.16 * Math.sin(a.rise * Math.PI)), q = c.squash * c.squash, wide = 1 + q * 0.42;
-      const breathe = sleep ? 1 + 0.035 * Math.sin(this.t * 1.5 + c.homeX) : 1;
+      const breathe = sleep ? 1 + 0.035 * Math.sin(this.t * 1.5 + c.homeX) : 1 + 0.018 * Math.sin(this.t * 2.3 + c.homeX);
+      if (c.speed > 2.4 && c.lift < 0.02 && far < 30 && Math.random() < dt * 7) this.fx.add({ x: c.x, y: c.y + 0.1, z: c.z, vy: 0.6, size: 0.3, life: 0.4, grow: 0.8, color: 0xeed9ad, drag: 2 });
       a.group.position.set(c.x, c.y + c.lift + d.hover, c.z); a.group.rotation.set(sleep && !king ? 0.16 : 0, king && sleep ? 0 : c.face, sleep && !king ? 0.1 * Math.sin(this.t * 0.7) : 0); a.group.scale.set(s * wide, s * (1 - q * 0.45) * breathe, s * wide);
       const rate = c.clip === "walk" ? Math.max(0.6, c.speed / (d.tall * 0.8)) : c.clip === "run" ? Math.max(0.7, c.speed / (d.tall * 2)) : sleep ? 0.45 : 1;
       if (far < 45 || king) a.figure!.play(c.clip, c.at * rate, c.loop, dt);
@@ -355,7 +416,7 @@ export class Adventure {
     if (g.out > 0) {
       g.out -= dt; const k = 1 - g.out / 0.62, reach = Math.sin(Math.min(1, k) * Math.PI) * 6.4;
       x = h.x + g.dx * (0.6 + reach); z = h.z + g.dz * (0.6 + reach); y = h.y + 0.85; rate = 40;
-      this.fx.add({ x: g.x, y: g.y, z: g.z, kind: 1, color: 0xffd65c, size: 0.42, life: 0.35 });
+      this.fx.add({ x: g.x, y: g.y, z: g.z, kind: 1, color: this.glimHex, size: 0.42, life: 0.35 });
       for (const a of this.actors) if (a.data && !g.hit.has(a.c.id) && Math.hypot(a.c.x - g.x, a.c.z - g.z) < 1.1 && Math.abs(a.c.y + a.data.tall / 2 - g.y) < 1.6) { g.hit.add(a.c.id); if (a.c.mode === "sleep") this.bark(a, "Zzz … ikke ennå …"); else { a.c.squash = 0.6; a.c.calm = 0; sfx.bonk(); this.fx.burst(8, g.x, g.y, g.z, 2, { kind: 2, color: 0xffd65c, size: 0.34 }); } }
       for (const c of this.forest.caps.values()) if (!g.hit.has(c.def.id) && Math.hypot(c.def.x - g.x, c.def.z - g.z) < c.def.r && Math.abs(c.def.top - g.y) < 1) { g.hit.add(c.def.id); c.squash = Math.max(c.squash, 0.6); }
     } else if (g.guide) {
@@ -364,7 +425,7 @@ export class Adventure {
       if (d > 9) { const me = nearestOnPath(h.x, h.z), it = nearestOnPath(to.x, to.z); if (Math.abs(me - it) > 6) { const p = pointOnPath(me + Math.sign(it - me) * Math.min(6.5, Math.abs(it - me))); gx = p[0]; gz = p[1]; } else { gx = h.x + ((to.x - h.x) / d) * 5; gz = h.z + ((to.z - h.z) / d) * 5; } }
       else if (d < 3.6) this.guide(false);
       x = gx; z = gz; y = Math.max(this.ground.floor(gx, gz, 99, 0).y, h.y - 1) + 1.7 + 0.25 * Math.sin(this.t * 4); rate = 2.6;
-      if (this.t > this.trail) { this.trail = this.t + 0.045; this.fx.add({ x: g.x, y: g.y, z: g.z, vy: -0.25, kind: 1, color: 0xffd65c, size: 0.3, life: 1.1 }); }
+      if (this.t > this.trail) { this.trail = this.t + 0.045; this.fx.add({ x: g.x, y: g.y, z: g.z, vy: -0.25, kind: 1, color: this.glimHex, size: 0.3, life: 1.1 }); }
     } else { const a = this.rig.yaw + 0.9; x = h.x + Math.sin(a) * 0.95 + 0.14 * Math.sin(this.t * 1.9); z = h.z + Math.cos(a) * 0.95 + 0.14 * Math.cos(this.t * 2.2); y = h.y + 1.75 + 0.16 * Math.sin(this.t * 2.8); }
     const k = ease(rate, dt); g.x += (x - g.x) * k; g.y += (y - g.y) * k; g.z += (z - g.z) * k;
     g.group.position.set(g.x, g.y, g.z); g.group.rotation.set(0, g.out > 0 ? this.t * 26 : Math.atan2(h.x - g.x, h.z - g.z), 0.2 * Math.sin(this.t * 23)); g.group.scale.setScalar(1 + (g.out > 0 ? 0.5 : 0.06 * Math.sin(this.t * 5)));
@@ -400,13 +461,13 @@ export class Adventure {
   private readonly earned = new Set<string>();
   /** Gullspringeren han holder fram akkurat nå. */
   private showing: Orb | null = null;
-  private reward(n: number) { const leafy = n === 40; setTimeout(() => sfx.gold(), 200); this.set({ banner: { kind: "bells", title: leafy ? "Bladkappen er din!" : "Sopphatten er din!", sub: `${n} blåklokker funnet. Ta den på i menyen.` } }); this.play([{ ...wait(3.4), end: () => this.set({ banner: null }) }], false); this.body.wave = 1.5; }
+  private reward(n: number) { const leafy = n === 40; setTimeout(() => sfx.gold(), 200); this.set({ banner: { kind: "bells", title: leafy ? "Bladkappen er din!" : "Sopphatten er din!", sub: `${n} blåklokker funnet. Den ligger i garderoben.` } }); this.play([{ ...wait(3.4), end: () => this.set({ banner: null }) }], false); this.body.wave = 1.5; }
   private takeGold(o: Orb, def: (typeof GOLD)[number]) {
     o.taken = 1; this.port.found(`w1:gold:${o.id}`); const n = this.port.finds().gold.size; this.set({ gold: n }); this.leaveBoard();
     const h = this.hero, a = this.freeView(this.rig.yaw, 5.2); h.vx = h.vz = 0; h.face = a;
     this.fx.burst(40, h.x, h.y + 1.4, h.z, 4.4, { kind: 2, color: 0xffd24a, size: 0.46, life: 1.1 }); sfx.star(); this.pony.visible = false;
     o.mesh.visible = false; const cam = (k: number): Shot => ({ px: h.x + Math.sin(a) * (5.2 - k * 0.5), py: h.y + 2.1, pz: h.z + Math.cos(a) * (5.2 - k * 0.5), lx: h.x, ly: h.y + 1, lz: h.z });
-    this.play([{ secs: 3.2, start: () => { this.body.wave = 2.6; this.set({ banner: { kind: "gold", title: `Gullspringer ${n} av ${GOLD.length}`, sub: n === GOLD.length ? "Alle fem! Fra nå drysser det gull når du løper." : def.name } }); }, cam, during: () => { this.showing = o; o.mesh.visible = true; o.mesh.position.set(h.x, h.y + 1.85 + 0.06 * Math.sin(this.t * 5), h.z); o.mesh.rotation.y = this.t * 3.4; }, end: () => { this.showing = null; o.mesh.visible = false; this.set({ banner: null }); } }]);
+    this.play([{ secs: 3.2, start: () => { this.body.wave = 2.6; this.set({ banner: { kind: "gold", title: `Gullspringer ${n} av ${GOLD.length}`, sub: n === GOLD.length ? "Alle fem! Gullsporet ligger i garderoben." : def.name } }); }, cam, during: () => { this.showing = o; o.mesh.visible = true; o.mesh.position.set(h.x, h.y + 1.85 + 0.06 * Math.sin(this.t * 5), h.z); o.mesh.rotation.y = this.t * 3.4; }, end: () => { this.showing = null; o.mesh.visible = false; this.set({ banner: null }); } }]);
   }
 
   // ─── Verden rundt ─────────────────────────────────────────────────────────
@@ -426,11 +487,30 @@ export class Adventure {
     // Fossen spruter, og blader daler ned.
     const h = this.hero; if (Math.hypot(h.x + 14, h.z + 28) < 34) for (let i = 0; i < 2; i++) if (Math.random() < dt * 34) this.fx.add({ x: -14 + (Math.random() - 0.5) * 3.8, y: 1.5, z: -30.6 + Math.random() * 0.9, vx: (Math.random() - 0.5) * 1.6, vy: 1 + Math.random() * 1.7, vz: 0.6 + Math.random(), size: 0.8, life: 1.1, color: 0xf2feff, gravity: 1.6, grow: 1.1 });
     if (Math.random() < dt * 5) { const y = h.y + 5 + Math.random() * 3; this.fx.add({ x: h.x + (Math.random() - 0.5) * 20, y, z: h.z + (Math.random() - 0.5) * 20, vx: 0.7, vy: -0.75, vz: 0.35, size: 0.16, life: 6, kind: 3, drag: 0, color: h.y > 12 ? 0xf0a7c4 : h.y > 6 ? 0xf0b040 : 0x9bd34f }); }
-    const area = areaAt(h.x, h.z);
+    const area = areaAt(h.x, h.z); this.stepMood(area.id, dt);
     if (area.id !== this.lastArea && !this.hud.cinema) { const first = !this.lastArea; this.lastArea = area.id; this.set({ area: area.name }); if (!first || !this.greeted) this.title(first ? "Gaffelskogen" : area.name, first ? `Verden 1 · ${this.view.from}–${this.view.to} Elo` : { clearing: "Der eventyret starter", mushrooms: "Hopp på de røde soppene", heights: "Utsikt over hele skogen", ruin: "Soppkongens borg" }[area.id], 3.4); this.greeted = true; }
     if (this.t > this.hintAt && !this.hud.say && !this.hud.cinema && this.stepped > 1) this.hint();
   }
   private greeted = false;
+  /** Hvert område har sitt eget lys: lysningen er klar, soppskogen grønnblå og glødende, høydene gylne, ruinen rosa. */
+  private stepMood(id: Area["id"], dt: number) {
+    const m = MOODS[id], k = this.stepped < 0.5 ? 1 : ease(0.8, dt), fog = this.scene.fog as THREE.FogExp2;
+    this.sun.color.lerp(C1.setHex(m.sun), k); this.sun.intensity += (m.power - this.sun.intensity) * k;
+    this.hemi.color.lerp(C1.setHex(m.sky), k); this.hemi.groundColor.lerp(C1.setHex(m.ground), k); this.hemi.intensity += (m.hemi - this.hemi.intensity) * k;
+    fog.color.lerp(C1.setHex(m.fog), k); fog.density += (m.dens - fog.density) * k; this.water.uniforms.fogColor.value.copy(fog.color); this.water.uniforms.fogDensity.value = fog.density;
+    this.post.tint.lerp(V1.set(m.tint[0], m.tint[1], m.tint[2]), k); this.post.glow += (m.bloom - this.post.glow) * k;
+    shared.uGlow.value += (m.glow - shared.uGlow.value) * k; shared.uCloud.value += (m.cloud - shared.uCloud.value) * k;
+  }
+  private stepLife(dt: number) {
+    const h = this.hero, out = this.lifeEvents; out.length = 0;
+    this.life.update(this.t, dt, { x: h.x, y: h.y, z: h.z, speed: Math.hypot(h.vx, h.vz) }, out);
+    for (const e of out) {
+      const d = Math.hypot(e.x - h.x, e.z - h.z), vol = Math.max(0, 1 - d / 26);
+      if (e.type === "splash") { if (d < 40) { this.fx.burst(9, e.x, e.y + 0.05, e.z, 2.6, { kind: 0, color: 0xe6fdff, size: 0.26, gravity: 11, life: 0.6, drag: 0.4 }); this.fx.ring(e.x, e.y - 0.05, e.z, 6, 1.1, 0xd8fbff); } if (vol > 0) sfx.plop(vol); }
+      else if (e.type === "flutter") { for (let i = 0; i < 5; i++) this.fx.add({ x: e.x + (Math.random() - 0.5), y: e.y + 0.3 + Math.random() * 0.5, z: e.z + (Math.random() - 0.5), vx: (Math.random() - 0.5) * 2, vy: 1 + Math.random(), vz: (Math.random() - 0.5) * 2, size: 0.13, life: 1.6, kind: 3, drag: 1.2, gravity: 1.5, color: 0xf4f6fa }); if (vol > 0) sfx.flutter(vol); }
+      else if (vol > 0.3) sfx.chirp(vol);
+    }
+  }
   private title(name: string, sub: string, secs: number) { this.titleUntil = this.t + secs; this.set({ title: { name, sub } }); }
   private hints = 0;
   /** Mike småprater – og lærer bort bevegelsene underveis. Mike snakker alltid engelsk. */
@@ -459,7 +539,7 @@ export class Adventure {
       q.vx += ((q.x - ox) / dt - q.vx) * ease(12, dt); q.vz += ((q.z - oz) / dt - q.vz) * ease(12, dt);
       if (p.wave && !q.waved) q.rig.wave = 2.2; q.waved = p.wave;
       const air = q.y > this.ground.floor(q.x, q.z, q.y).y + 0.25; q.rig.group.position.set(q.x, q.y, q.z);
-      q.rig.update({ vx: q.vx, vz: q.vz, vy: (q.y - oy) / dt, face: q.face, grounded: !air, jumping: air ? 1 : 0, lifted: false, air: 0 }, this.t + 3, dt, { boots: p.boots, crown: p.crown, cloak: p.cloak });
+      q.rig.update({ vx: q.vx, vz: q.vz, vy: (q.y - oy) / dt, face: q.face, grounded: !air, jumping: air ? 1 : 0, lifted: false, air: 0 }, this.t + 3, dt, { boots: p.boots, crown: p.crown, cloak: p.cloak, style: lookFromCode(p.look) });
       this.pin(q.tag, q.x, q.y + 1.95, q.z, 40, `${p.wave ? "👋 " : ""}${p.name}`, "adv-tag adv-tag--pal");
     }
   }
@@ -485,7 +565,7 @@ export class Adventure {
 
   // ─── Det han kan gjøre akkurat her ────────────────────────────────────────
   private findPrompt() {
-    if (this.hud.cinema || this.focus || this.board) { this.set({ prompt: this.board ? { id: "leave-board", label: "Gå av brettet" } : null }); return; }
+    if (this.hud.cinema || this.focus || this.board || this.mirrorOn) { this.set({ prompt: this.board ? { id: "leave-board", label: "Gå av brettet" } : null }); return; }
     const h = this.hero; let best: Prompt | null = null, near = 9;
     for (const a of this.actors) {
       const v = a.view; if (!v || !a.data) continue;
@@ -653,6 +733,14 @@ export class Adventure {
   debug() { return { hero: this.hero, rig: this.rig, view: this.view, open: [...this.open], actors: this.actors.map((a) => ({ id: a.c.id, mode: a.c.mode, clip: a.c.clip, state: a.c.state, x: +a.c.x.toFixed(1), z: +a.c.z.toFixed(1), y: +a.c.y.toFixed(1) })), info: this.gl.info.render, quality: this.quality, board: this.board }; }
   teleport(x: number, z: number, face = Math.PI, y = 99) { this.place({ x, y: this.ground.floor(x, z, y, 0).y, z, face, yaw: wrap(face + Math.PI) }); }
 }
+type Mood = { sun: number; power: number; sky: number; ground: number; hemi: number; fog: number; dens: number; tint: [number, number, number]; glow: number; bloom: number; cloud: number };
+const MOODS: Record<Area["id"], Mood> = {
+  clearing: { sun: 0xffe4ba, power: 2.85, sky: 0xc4e2ff, ground: 0x8f9a62, hemi: 2.15, fog: 0xbfe3ea, dens: 0.0074, tint: [1, 1, 1], glow: 1, bloom: 0.55, cloud: 1 },
+  mushrooms: { sun: 0xfff1cc, power: 2.45, sky: 0xb2ecf2, ground: 0x6fa07a, hemi: 2.3, fog: 0xa6e2da, dens: 0.0092, tint: [0.96, 1.02, 1.035], glow: 1.8, bloom: 0.72, cloud: 0.8 },
+  heights: { sun: 0xffd49a, power: 3.1, sky: 0xd8e6ff, ground: 0xa89a5a, hemi: 2.1, fog: 0xf0dfc0, dens: 0.0066, tint: [1.045, 1, 0.94], glow: 1, bloom: 0.55, cloud: 1.1 },
+  ruin: { sun: 0xffc4a8, power: 2.9, sky: 0xd9c9ff, ground: 0xa98aa0, hemi: 2.2, fog: 0xe6d6e6, dens: 0.0076, tint: [1.03, 0.985, 1.02], glow: 1.35, bloom: 0.66, cloud: 0.7 },
+};
+const C1 = new THREE.Color(), V1 = new THREE.Vector3();
 const E = new THREE.Euler(), HOP = new THREE.Color(0x2fe07a);
 
 /** Hvor langt langs hovedstien (i meter) et punkt ligger, og omvendt. */
