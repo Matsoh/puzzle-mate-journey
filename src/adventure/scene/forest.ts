@@ -2,7 +2,7 @@
 // springerbrettet og Soppkongens ruin. Formene bygges i kode fra tallene i ../gaffelskogen.ts.
 import * as THREE from "three";
 import type { Ground } from "../ground";
-import { ARENA, BOARD, FALL, LANTERN, LEVELS, MUSHROOMS, PATH, POND, POOL, RAMP, ROCKS, STAIRS, STUMPS, TABLES, TREES, cliffZ, riverZ, wallZ, type Mushroom } from "../gaffelskogen";
+import { ARENA, BOARD, FALL, LANTERN, LEVELS, MUSHROOMS, PATH, POND, POOL, RAMP, ROCKS, SEA, STAIRS, STUMPS, TABLES, TREES, cliffZ, pathDistance, riverHalf, riverZ, wallZ, type Mushroom } from "../gaffelskogen";
 import { SIZE } from "../forkboard";
 import { NOISE, at, branch, instanced, knightGeometry, lump, merge, mixed, paint, pieceGeometry, rng, scatter, shade, slab, split, tint, type Rng, type Tint } from "./kit";
 import { grows } from "./land";
@@ -18,7 +18,10 @@ function leafTexture(): THREE.Texture {
     for (let i = 0; i < 34; i++) {
       const a = r() * 6.283, d = Math.sqrt(r()) * 44, s = 13 + r() * 10, l = 175 + r() * 80;
       g.save(); g.translate(64 + Math.cos(a) * d, 64 + Math.sin(a) * d); g.rotate(a + (r() - 0.5) * 1.6);
-      g.fillStyle = `rgb(${l},${l},${l})`; g.beginPath(); g.moveTo(-s, 0); g.quadraticCurveTo(0, -s * 0.72, s, 0); g.quadraticCurveTo(0, s * 0.72, -s, 0); g.fill(); g.restore();
+      const vein = g.createLinearGradient(0, -s * .53, 0, s * .53);
+      vein.addColorStop(0, "#696969"); vein.addColorStop(.46, `rgb(${l},${l},${l})`);
+      vein.addColorStop(.51, "#fff"); vein.addColorStop(.53, "#888"); vein.addColorStop(1, "#ddd");
+      g.fillStyle = vein; g.beginPath(); g.moveTo(-s, 0); g.quadraticCurveTo(0, -s * 0.88, s, 0); g.quadraticCurveTo(0, s * 0.72, -s, 0); g.fill(); g.restore();
     }
   }
   const t = new THREE.CanvasTexture(c); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4;
@@ -39,7 +42,7 @@ class Foliage {
       vertexHead: "attribute vec4 at4; attribute vec3 lit; attribute vec3 tone; varying vec2 vLeaf; varying vec3 vTone;",
       vertex: "transformed=at4.xyz; vLeaf=position.xy*.5+.5; vTone=tone;",
       fragmentHead: "varying vec2 vLeaf; varying vec3 vTone; uniform sampler2D uLeaf;",
-      color: "vec4 leaf=texture2D(uLeaf,vLeaf); if(leaf.a<.42) discard; diffuseColor.rgb=vTone*(.62+.5*leaf.r);",
+      color: "vec4 leaf=texture2D(uLeaf,vLeaf); if(leaf.a<.42) discard; diffuseColor.rgb=vTone*(.33+.83*leaf.r);",
     });
     const base = m.onBeforeCompile;
     m.onBeforeCompile = (s, gl) => {
@@ -90,6 +93,107 @@ function mushroom(r: Rng, m: Pick<Mushroom, "r" | "stem" | "color"> & { tall: nu
   return merge(parts);
 }
 
+/** Røtter og sprekker følger stammen. Langs bakken går barken over i fuktig mose. */
+function barkPaint() {
+  return paint({}, {
+    rim: 0.23, fill: 0.085,
+    vertexHead: "varying vec3 vWood; attribute float foot; varying float vFoot;",
+    vertex: "vWood=position; vFoot=foot;",
+    fragmentHead: `varying vec3 vWood; varying float vFoot; ${NOISE}`,
+    color: /* glsl */ `
+      vec2 woodUV=vec2(vWood.x+vWood.z*.77,vWood.y);
+      float bend=vnoise(woodUV*vec2(1.6,.79))+.5*vnoise(vWood.zy*vec2(3.5,1.45));
+      float groove=fbm(vec2(woodUV.x*10.+bend*3.,vWood.y*1.64));
+      float grain=vnoise(vec2((vWood.z-vWood.x*.63)*25.+bend*4.,vWood.y*3.));
+      float fine=vnoise(woodUV*vec2(83.,28.));
+      float furrow=smoothstep(.28,.56,groove);
+      diffuseColor.rgb*=(.43+.57*furrow+.31*grain+.22*(fine-.5));
+      vec2 mossUV=vWood.xz+vec2(.43,.76)*vWood.y;
+      float lichen=fbm(mossUV*3.5);
+      float moss=1.-smoothstep(.19,.7,vFoot*.56-lichen*1.49+.45);
+      diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.034,.087,.023),vec3(.23,.37,.067),lichen*fine*1.6),moss*.83);
+    `,
+    normal: /* glsl */ `
+      vec3 barkNormal=vec3((groove-.48)*.58,.065*(fine-.5),(grain-.52)*.36);
+      normal=normalize(normal+mat3(viewMatrix)*barkNormal);
+    `,
+  });
+}
+
+/** Skiferlag, lyse mineralårer og mose på oversiden av stein. */
+function stonePaint() {
+  return paint({}, {
+    rim: 0.17, vertexHead: "varying vec3 vStone; varying float vTop;",
+    vertex: "vStone=(instanceMatrix*vec4(position,1.)).xyz; vTop=normalize(mat3(instanceMatrix)*normal).y;",
+    fragmentHead: `varying vec3 vStone; varying float vTop; ${NOISE}`,
+    color: /* glsl */ `
+      vec2 q=vStone.xz+vec2(.53,.86)*vStone.y;
+      vec2 q2=vStone.zy-vec2(.31,.43)*vStone.x;
+      float fleck=.5*(vnoise(q*38.)+vnoise(q2*38.));
+      float rough=fbm(q*4.3)*.57+fbm(q2*4.1)*.43+.16*(fleck-.5);
+      float rockStrata=fbm(vec2(q.x+q.y*.46,vStone.y*5.+q.x*.73+rough*2.1));
+      float line=1.-smoothstep(.01,.046,abs(rockStrata-.48));
+      diffuseColor.rgb*=vec3(.79,.86,.94)*(.46+.66*rough+.31*rockStrata+.19*line);
+      float green=smoothstep(.49,.89,vTop*.51+rough*.7+vnoise(q*.82)*.17);
+      diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.031,.082,.037),vec3(.29,.414,.055),rough*fleck*1.55),green);
+    `,
+    normal: "normal=normalize(normal+mat3(viewMatrix)*vec3(rough-.5,fleck-.5,rockStrata-.5)*.33);",
+  });
+}
+
+/** Siv i klynger og små, brune kjevler. Bare langs naturlige vannkanter. */
+function reeds(g: Ground) {
+  const r = rng(174), points: number[] = [], tones: number[] = [], bends: number[] = [];
+  const put = (x: number, y: number, z: number, c: THREE.Color, wind: number) => {
+    points.push(x, y, z); tones.push(c.r, c.g, c.b); bends.push(wind);
+  };
+  const clump = (x: number, z: number, level: number) => {
+    if (pathDistance(x, z) < 2.25) return;
+    const h = r.range(0.61, 1.3);
+    for (let j = 0; j < 18; j++) {
+      const X = x + r.range(-0.39, 0.39), Z = z + r.range(-0.44, 0.44), Y = g.terrain(X, Z);
+      if (Y < level - 0.42 || Y > level + 0.38) continue;
+      const a = r() * Math.PI * 2, dx = Math.cos(a), dz = Math.sin(a), tall = j % 6 === 0;
+      const H = h * (tall ? 1.32 : r.range(0.48, 1)), lean = tall ? 0.064 : r.range(0.085, 0.48);
+      const tip = r.pick([0x7ca244, 0x90b74c, 0xb4c45b, 0x619046]);
+      const point = (t: number, w: number, c: THREE.Color) => put(
+        X + lean * dx * t * t - dz * w, Y - 0.12 + H * t, Z + lean * dz * t * t + dx * w, c, t * t,
+      );
+      const base = shade(0x22452b, 0.5), mid = shade(tip, 0.76), W = tall ? 0.014 : 0.037;
+      point(0, -W, base); point(0, W, base); point(0.59, -W, mid);
+      point(0, W, base); point(0.59, W, mid); point(0.59, -W, mid);
+      point(0.59, -W, mid); point(0.59, W, mid); point(1, 0, shade(tip, 1.2));
+      if (tall) {
+        const brown = shade(0x75391d, 1), gold = shade(0xc58338, 1);
+        point(.74, 0, brown); point(.84, -.048, brown); point(1, 0, gold);
+        point(.74, 0, brown); point(.84, .048, brown); point(1, 0, gold);
+      }
+    }
+  };
+  for (const p of [POND, POOL]) {
+    for (let i = 0; i < 35; i++) {
+      const a = i * 2.4, d = p.r + r.range(-.09, .7);
+      clump(p.x + Math.cos(a) * d, p.z + Math.sin(a) * d, p.level);
+    }
+  }
+  for (const s of [-1, 1]) for (let x = -35; x < 35; x += r.range(.63, 1.95)) {
+    if (Math.abs(x) > 4.5) clump(x, riverZ(x) + s * (riverHalf(x) + 1.12), SEA);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(tones, 3));
+  geo.setAttribute("bend", new THREE.Float32BufferAttribute(bends, 1));
+  geo.computeVertexNormals();
+  const mat = paint({ side: THREE.DoubleSide }, {
+    vertexHead: "attribute float bend;",
+    vertex: "transformed.x+=bend*(.11*sin(uTime*1.7+position.x*.71+position.z*.48)+.046*sin(uTime*3.+position.z*2.3));",
+    normal: "normal=normalize(mat3(viewMatrix)*vec3(.16,.94,.22)+.3*normal);",
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
 function trees(root: THREE.Group, g: Ground, detail: number) {
   const r = rng(2024), wood: THREE.BufferGeometry[] = [], core: THREE.BufferGeometry[] = [], leaves = new Foliage(), N = new THREE.Vector3();
   const greens = [0x4fae3e, 0x6cc24a, 0x3d9a4c, 0x8fcf4f], high = [0xe9a23b, 0xf0c04a, 0xd9793a, 0xa9c24c], top = [0xe27fae, 0xf0a7c4, 0xc96aa8, 0xf6c9a0];
@@ -124,7 +228,11 @@ function trees(root: THREE.Group, g: Ground, detail: number) {
     wood.push(tint(branch([[x, y, z, 0.55], [x + r.range(-0.4, 0.4), y + h * 0.4, z, 0.36], [x + r.range(-0.5, 0.5), y + h * 0.8, z, 0.14]], 6), () => shade(0x7a5238, 0.8)));
     for (let k = 0; k < 3; k++) crown(x + r.range(-1.5, 1.5), y + h * (0.62 + k * 0.17), z + r.range(-1.5, 1.5), h * (0.23 - k * 0.035), tone, Math.round(26 * detail), true);
   }
-  root.add(split(merge(wood), paint({}, { rim: 0.3, fill: 0.1, vertexHead: "varying vec3 vW;", vertex: "vW=position;", fragmentHead: `varying vec3 vW; ${NOISE}`, color: "float bk=vnoise(vec2((vW.x-vW.z)*2.6+vnoise(vW.yx*.9)*1.4, vW.y*.55))*.6+vnoise(vec2((vW.x+vW.z)*6., vW.y*1.3))*.4; diffuseColor.rgb*=.62+.62*smoothstep(.18,.62,bk);" })), split(merge(core), paint({}, { rim: 0.1 })));
+  const trunks = merge(wood), pos = trunks.getAttribute("position");
+  const foot = new Float32Array(pos.count);
+  for (let i = 0; i < foot.length; i++) foot[i] = pos.getY(i) - g.terrain(pos.getX(i), pos.getZ(i));
+  trunks.setAttribute("foot", new THREE.BufferAttribute(foot, 1));
+  root.add(split(trunks, barkPaint()), split(merge(core), paint({}, { rim: 0.1 })));
   root.add(leaves.build());
 }
 
@@ -145,9 +253,46 @@ function boulders(root: THREE.Group, g: Ground) {
   for (let i = 0; i < 130; i++) { const x = r.range(-42, 42), s = r.pick([-1, 1]), z = riverZ(x) + s * r.range(5.4, 7.6); if (Math.abs(x) < 3.4) continue; const y = g.terrain(x, z); if (y > 1.3 || y < -1.6) continue; list.push({ x, y: y - 0.05, z, ry: r() * 6, rx: r() * 6, s: r.range(0.18, 0.75), c: r.pick(cliff) }); }
   for (const p of [POND, POOL]) for (let i = 0; i < 22; i++) { const a = r() * 6.283, d = p.r + r.range(0.1, 1); const x = p.x + Math.sin(a) * d, z = p.z + Math.cos(a) * d; list.push({ x, y: g.terrain(x, z), z, ry: r() * 6, s: r.range(0.16, 0.5), c: r.pick(cliff) }); }
   for (const q of ROCKS) { list.push({ x: q.x, y: q.y - q.h * 0.52, z: q.z, ry: r() * 6, s: [q.r * 1.12, q.h * 0.56, q.r * 1.12], c: r.pick(cliff) }); }
-  root.add(scatter(tint(lump(r, 1, 0.42), 0xffffff), paint({ flatShading: true }, { rim: 0.3 }), list, true, 90));
+  root.add(scatter(tint(lump(r, 1, 0.42), 0xffffff), stonePaint(), list, true, 90));
   // Flate moseheller på toppen av steinene man kan stå på.
-  root.add(instanced(tint(at(lump(r, 1, 0.3), 0, 0, 0, 0, 0, 0, [1, 0.18, 1]), 0xffffff), paint({}, { rim: 0.4 }), ROCKS.map((q) => ({ x: q.x, y: q.y - 0.1, z: q.z, ry: r() * 6, s: [q.r * 1.02, 0.9, q.r * 1.02] as [number, number, number], c: 0x7cc04a }))));
+  root.add(instanced(tint(at(lump(r, 1, 0.3), 0, 0, 0, 0, 0, 0, [1, 0.18, 1]), 0xffffff), paint({}, {
+    rim: .19, vertexHead: "varying vec3 vMoss;", vertex: "vMoss=position;",
+    fragmentHead: `varying vec3 vMoss; ${NOISE}`,
+    color: "vec2 p=vMoss.xz+vMoss.y*.62; diffuseColor.rgb*=.44+.57*fbm(p*4.)+.34*vnoise(p*58.);",
+  }), ROCKS.map((q) => ({ x: q.x, y: q.y - 0.1, z: q.z, ry: r() * 6, s: [q.r * 1.02, 0.9, q.r * 1.02] as [number, number, number], c: 0x86af49 }))));
+}
+
+/** Noen blader løsner fra trekronene. Start og landing er faste steder i terrenget. */
+function leafFall(g: Ground, detail: number) {
+  const rand = rng(9517), list: Parameters<typeof instanced>[2] = [];
+  for (const t of TREES) {
+    const palette = t.z < -56 ? [0xf394ad, 0xfbd6c7] : t.z < -32 ? [0xe46a1d, 0xffca34] : [0x99c542, 0xd8d75f];
+    for (let j = 0; j < 8 * detail; j++) {
+      const x = t.x + rand.range(-4, 4), z = t.z + rand.range(-3.6, 3.6);
+      list.push({ x, z, y: Math.max(g.terrain(x,z), g.waterAt(x,z)), c: rand.pick(palette), s: rand.range(.066,.145) });
+    }
+  }
+  const leaf = new THREE.BufferGeometry();
+  leaf.setAttribute("position", new THREE.Float32BufferAttribute([
+    0, 0, -1, -.55, .22, .1, 0, -.045, .15, .55, .22, .1, 0, .18, 1,
+  ], 3));
+  leaf.setIndex([0, 1, 2, 0, 2, 3, 1, 4, 2, 2, 4, 3]); leaf.computeVertexNormals();
+  const m = paint({ side: THREE.DoubleSide }, {
+    fill: .36,
+    world: /* glsl */ `
+      float seed=dot(iAt.xz,vec2(2.48,3.71));
+      float t=fract(seed+uTime*(.077+.026*sin(seed)));
+      float phase=uTime*2.1+seed;
+      vec3 v=(mvPosition.xyz-iAt)*smoothstep(0.,.09,min(t,1.-t));
+      v.xz=mat2(cos(phase),sin(phase),-sin(phase),cos(phase))*v.xz;
+      v.xy=mat2(cos(seed+phase),sin(seed+phase),-sin(seed+phase),cos(seed+phase))*v.xy;
+      mvPosition.xyz=iAt+v+vec3(.84*sin(phase)+3.*(t-1.),(1.-t)*8.+.19*cos(phase*1.7),.7*cos(phase*.72));
+    `,
+  });
+  const mesh = instanced(tint(leaf, 0xffffff), m, list, false);
+  mesh.receiveShadow = false;
+  mesh.boundingSphere!.radius += 10;
+  return mesh;
 }
 
 function flowers(root: THREE.Group, g: Ground, detail: number) {
@@ -164,14 +309,62 @@ function flowers(root: THREE.Group, g: Ground, detail: number) {
   root.add(scatter(tint(at(new THREE.CylinderGeometry(0.014, 0.02, 1, 3, 1, true), 0, 0.5, 0), 0x4f9a3c), paint({}, { world: "vec2 fd=iAt.xz-uHero.xz; float fn=(1.-smoothstep(.2,1.15,length(fd)))*(1.-smoothstep(.4,1.6,abs(uHero.y-iAt.y+.3))); float fh=position.y; vec2 push=normalize(fd+1e-4)*fn*.42+vec2(sin(uTime*1.7+iAt.x*1.3+iAt.z*.7),cos(uTime*1.3+iAt.x*.6))*.035; mvPosition.xz+=push*fh*fh; mvPosition.y-=fn*fh*.12;" }), stems, false, 26));
   root.add(scatter(mushroom(r, { r: 1, stem: 0.32, color: "red", tall: 1.5 }, 6, 14).translate(0, 1.5, 0), paint({}, { glow: true, world: "float ms=length(instanceMatrix[1].xyz); float fn=(1.-smoothstep(ms*.7,ms*1.2+.3,length(iAt.xz-uHero.xz)))*(1.-smoothstep(.2,.9,abs(uHero.y-iAt.y-ms*.5))); float wob=fn*(.42+.08*sin(uTime*31.)); mvPosition.y=iAt.y+(mvPosition.y-iAt.y)*(1.-wob); mvPosition.xz=iAt.xz+(mvPosition.xz-iAt.xz)*(1.+wob*.5);" }), small, true, 46));
   const fern = merge(Array.from({ length: 8 }, (_, i) => { const leaf = new THREE.PlaneGeometry(0.26, 1, 2, 5), p = leaf.attributes["position"]!; for (let k = 0; k < p.count; k++) { const t = p.getY(k) + 0.5, w = p.getX(k) * Math.sin(Math.min(1, t * 1.02) * Math.PI) * 1.25; p.setXYZ(k, w, Math.sin(t * 2) * 0.55, t * 0.95 - Math.abs(w) * 0.2); } leaf.rotateY((i / 8) * 6.283 + (i % 2) * 0.2); return tint(leaf, (v) => shade(0xffffff, 0.55 + 0.5 * Math.min(1, v.y * 1.6))); }));
-  root.add(scatter(fern, paint({ side: THREE.DoubleSide }, { sway: 0.05, rim: 0.4 }), ferns, false, 46));
+  root.add(scatter(fern, paint({ side: THREE.DoubleSide }, {
+    sway: 0.068, rim: 0.39,
+    vertexHead: "varying vec2 vFrond;", vertex: "vFrond=position.xz;",
+    fragmentHead: "varying vec2 vFrond;",
+    color: "float ribs=cos(length(vFrond)*67.); diffuseColor.rgb*=.83+.11*ribs+.25*abs(sin(atan(vFrond.x,vFrond.y+.0001)*5.));",
+  }), ferns, false, 46));
+}
+
+/** Årringer på stubben og dypere furer ned langs siden. */
+function stumpPaint() {
+  return paint({}, {
+    rim: .22,
+    vertexHead: "varying vec3 vLog;",
+    vertex: "vLog=position;",
+    fragmentHead: `varying vec3 vLog; ${NOISE}`,
+    color: /* glsl */ `
+      float dist=length(vLog.xz);
+      float twist=fbm(vLog.xz*3.);
+      float rings=sin(82.*dist+twist*5.);
+      float side=fbm(vec2(atan(vLog.x,vLog.z+.0001)*15.+twist*1.85,vLog.y*6.));
+      float bark=.57+.51*side+.27*smoothstep(.32,.55,side);
+      diffuseColor.rgb*=mix(bark,.97+.078*rings-.22*pow(max(0.,rings),6.),1.-smoothstep(.84,.94,dist));
+    `,
+  });
+}
+
+/** Samme stein i porten og ruinen. Mørke porer og avsetninger følger murverket. */
+function masonry() {
+  return paint({ flatShading: true }, {
+    rim: .26,
+    vertexHead: "varying vec3 vWall;",
+    vertex: "vWall=position;",
+    fragmentHead: `varying vec3 vWall; ${NOISE}`,
+    color: /* glsl */ `
+      vec2 q=vec2(vWall.x+.53*vWall.z,vWall.y-.62*vWall.z);
+      float patina=fbm(q*2.)*.6+vnoise(q*11.)*.4;
+      float fleck=vnoise(q*56.);
+      diffuseColor.rgb*=.62+.48*patina+.22*fleck;
+      float green=smoothstep(.62,.84,patina+.14*vnoise(q*.58)-.08*fleck);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.124,.174,.046)*(.5+fleck),green*.72);
+    `,
+  });
 }
 
 function props(root: THREE.Group, g: Ground): THREE.Vector3[] {
   const r = rng(5150), lamps: THREE.Vector3[] = [], list: Parameters<typeof instanced>[2] = [];
   const lamp = merge([
     tint(branch([[0, 0, 0, 0.11], [0.05, 1.1, 0, 0.075], [0.02, 1.9, 0.05, 0.06], [0.12, 2.3, 0.3, 0.05], [0.12, 2.22, 0.52, 0.04]], 6), 0x6d4a34, 0),
-    tint(at(new THREE.CylinderGeometry(0.2, 0.15, 0.4, 6), 0.12, 1.88, 0.55), 0xffc766, 1.6), tint(at(new THREE.ConeGeometry(0.33, 0.26, 6), 0.12, 2.2, 0.55), 0x3f5d4a, 0), tint(at(new THREE.CylinderGeometry(0.24, 0.2, 0.07, 6), 0.12, 1.66, 0.55), 0x3f5d4a, 0),
+    tint(at(new THREE.CylinderGeometry(0.2, 0.15, 0.4, 6), 0.12, 1.88, 0.55), 0xffbb58, 1.05), tint(at(new THREE.ConeGeometry(0.33, 0.26, 6), 0.12, 2.2, 0.55), 0x3f5d4a, 0), tint(at(new THREE.CylinderGeometry(0.24, 0.2, 0.07, 6), 0.12, 1.66, 0.55), 0x3f5d4a, 0),
+    ...Array.from({ length: 6 }, (_, i) => {
+      const a = i * Math.PI / 3;
+      return tint(at(new THREE.CylinderGeometry(.016, .012, .434, 4), .12 + Math.sin(a) * .184, 1.886, .55 + Math.cos(a) * .184, .115 * Math.cos(a), 0, -.115 * Math.sin(a)), 0x493027);
+    }),
+    tint(at(new THREE.CylinderGeometry(.124, .035, .14, 8), .12, 1.57, .55), 0xb27c36),
+    tint(at(new THREE.CylinderGeometry(.16, .17, .06, 8), 0, .21, 0), 0xb27c36),
+    tint(at(new THREE.CylinderGeometry(.14, .22, .33, 8), 0, .03, 0), 0x445553),
   ]);
   for (let i = 1; i < PATH.length; i += 1) {
     const [ax, az] = PATH[i - 1]!, [bx, bz] = PATH[i]!, mx = (ax + bx) / 2, mz = (az + bz) / 2, d = Math.hypot(bx - ax, bz - az), s = i % 2 ? 1 : -1, x = mx + ((bz - az) / d) * 2.3 * s, z = mz - ((bx - ax) / d) * 2.3 * s, y = g.terrain(x, z);
@@ -188,7 +381,7 @@ function props(root: THREE.Group, g: Ground): THREE.Vector3[] {
   ]);
   root.add(instanced(table, paint({}, { glow: true }), TABLES.map((t) => ({ x: t.x, y: g.terrain(t.x, t.z), z: t.z, ry: r() * 6 }))));
   const stump = merge([tint(new THREE.CylinderGeometry(0.96, 1.06, 1, 12, 1).translate(0, -0.5, 0), (p) => mixed(0x7a5238, 0xa87a4e, 0.5 + 0.5 * Math.sin(Math.atan2(p.x, p.z) * 9))), tint(at(new THREE.CylinderGeometry(0.86, 0.9, 0.05, 14), 0, 0.01, 0), 0xe6c08a), tint(at(new THREE.TorusGeometry(0.5, 0.035, 4, 18), 0, 0.045, 0, Math.PI / 2), 0xb98a55), tint(at(new THREE.TorusGeometry(0.24, 0.03, 4, 12), 0, 0.045, 0, Math.PI / 2), 0xb98a55)]);
-  root.add(instanced(stump, paint({}, { rim: 0.4 }), STUMPS.map((s) => ({ x: s.x, y: s.top, z: s.z, ry: r() * 6, s: [s.r, Math.max(1.2, s.top - g.terrain(s.x, s.z) + 0.6), s.r] as [number, number, number] }))));
+  root.add(instanced(stump, stumpPaint(), STUMPS.map((s) => ({ x: s.x, y: s.top, z: s.z, ry: r() * 6, s: [s.r, Math.max(1.2, s.top - g.terrain(s.x, s.z) + 0.6), s.r] as [number, number, number] }))));
   return lamps;
 }
 
@@ -221,12 +414,12 @@ function gates(root: THREE.Group, g: Ground): Forest["doors"] {
     t.push(tint(at(new THREE.ConeGeometry(1.75, 3.1, 14), s * 4.9, gy + 10.9, -50.5), (p) => mixed(0xa4342f, 0xe0604a, (p.y - gy - 9) / 4)), tint(at(new THREE.SphereGeometry(0.2, 10, 8), s * 4.9, gy + 12.6, -50.5), 0xffc34d));
   }
   t.push(tint(at(new THREE.BoxGeometry(7.4, 1.5, 1.3), 0, gy + 7.3, -50.5), wall)); for (let i = 0; i < 6; i++) t.push(tint(at(new THREE.BoxGeometry(0.7, 0.7, 1.3), -3.1 + i * 1.24, gy + 8.35, -50.5), 0xd4c5a0));
-  const T = new THREE.Mesh(merge(t), paint({ flatShading: true }, { rim: 0.4 })); T.castShadow = true; T.receiveShadow = true; root.add(T);
+  const T = new THREE.Mesh(merge(t), masonry()); T.castShadow = true; T.receiveShadow = true; root.add(T);
   const bars: THREE.BufferGeometry[] = []; for (let i = 0; i < 8; i++) bars.push(tint(at(new THREE.BoxGeometry(0.26, 6.8, 0.26), -2.95 + i * 0.84, 3.2, 0), 0x4a3b34, 0)); for (let i = 0; i < 4; i++) bars.push(tint(at(new THREE.BoxGeometry(6.6, 0.24, 0.36), 0, 0.9 + i * 1.6, 0), 0x5f4a3c, 0)); bars.push(...star(1, 0.26).map((s) => s.translate(0, 3.1, 0.4)));
   const C = new THREE.Mesh(merge(bars), paint({}, { glow: true })); C.castShadow = true; castle.add(C); castle.position.set(0, gy, -50.5); root.add(castle);
   // Steintrappa bak porten, og to springere som vokter den.
   const steps: THREE.BufferGeometry[] = [], n = 16; for (let i = 0; i < n; i++) { const f = (i + 0.5) / n, z = STAIRS.from + (STAIRS.to - STAIRS.from) * f, y = LEVELS.cliff + (LEVELS.top - LEVELS.cliff) * f; if (z > -51.4) continue; steps.push(tint(slab(6.3 + (i % 2) * 0.2, 0.42, 0.86, 0.06).translate(0, y - 0.17, z), () => mixed(0xb8ab90, 0xe3d6b4, (i * 37 % 10) / 10))); }
-  const S = new THREE.Mesh(merge(steps), paint({ flatShading: true }, { rim: 0.3 })); S.receiveShadow = true; S.castShadow = true; root.add(S);
+  const S = new THREE.Mesh(merge(steps), masonry()); S.receiveShadow = true; S.castShadow = true; root.add(S);
   const stone = (p: THREE.Vector3) => mixed(0x9a917f, 0xe0d4b6, 0.35 + 0.4 * Math.sin(p.y * 4) + p.y * 0.08);
   root.add(instanced(knightGeometry(stone, 0xb9ac8f), paint({}, { rim: 0.5 }), [{ x: -5.6, y: g.terrain(-5.6, -46.6), z: -46.6, s: 1.35, ry: 0.35 }, { x: 5.6, y: g.terrain(5.6, -46.6), z: -46.6, s: 1.35, ry: -0.35 }]));
   return { root: rootDoor, castle };
@@ -249,14 +442,30 @@ function ruin(root: THREE.Group): THREE.Group {
     const a = ((i + 0.5) / 8) * 6.283; if (Math.cos(a) > 0.85) continue;
     const x = ARENA.x + Math.sin(a) * (ARENA.r + 1.6), z = ARENA.z + Math.cos(a) * (ARENA.r + 1.6), h = 3.4 + (i % 3) * 0.9;
     parts.push(tint(new THREE.CylinderGeometry(0.62, 0.72, h, 10, 5).translate(x, Y + h / 2, z), stone), tint(new THREE.CylinderGeometry(0.95, 0.9, 0.35, 10).translate(x, Y + 0.15, z), 0xd9ccaa), tint(new THREE.CylinderGeometry(0.92, 0.66, 0.4, 10).translate(x, Y + h + 0.1, z), 0xe8dab6));
+    for (const dy of [.41, h - .31]) {
+      const band = new THREE.CylinderGeometry(dy < 1 ? .761 : .676, dy < 1 ? .771 : .687, .145, 14);
+      parts.push(tint(band.translate(x, Y + dy, z), 0xbe843c));
+    }
     if (i % 3) parts.push(tint(at(lump(r, 1, 0.3), x, Y + h + 0.5, z, 0, 0, 0, [0.9, 0.45, 0.9]), 0x74b84a));
+  }
+  // En ring av små gullstifter langs arenaen.
+  for (let i = 0; i < 64; i++) {
+    const a = i * Math.PI / 32, r = ARENA.r + .35;
+    parts.push(tint(at(new THREE.OctahedronGeometry(.116), ARENA.x + Math.sin(a) * r, Y + .272, ARENA.z + Math.cos(a) * r, 0, a), 0xecab43));
   }
   // Murrester bak tronen.
   for (const [x, z, w, h, ry] of [[-9.5, -79, 6, 5, 0.35], [9.5, -79, 6, 6.4, -0.35], [-15, -73, 5, 3.4, 1.1], [15.5, -71, 5, 4.2, -1.2]] as const) { const cols = Math.ceil(w / 1.1), rows = Math.ceil(h / 0.7); for (let i = 0; i < cols; i++) for (let j = 0; j < rows - Math.floor(r() * 3 + Math.abs(i - cols / 2) * 0.9); j++) { const u = (i - cols / 2 + 0.5 + (j % 2) * 0.5) * 1.1; parts.push(tint(slab(1.04, 0.66, 0.95, 0.07).applyMatrix4(new THREE.Matrix4().makeRotationY(ry)).translate(x + Math.cos(ry) * u, Y + 0.33 + j * 0.69, z - Math.sin(ry) * u), () => mixed(0xa89c86, 0xe2d5b5, r()))); } }
   // Tronen.
   parts.push(tint(slab(4.6, 1.1, 2.4, 0.1).translate(0, Y + 0.55, -76.4), stone), tint(slab(3.4, 0.5, 1.6, 0.1).translate(0, Y + 1.3, -76.9), 0xe8dab6), tint(slab(3, 3.6, 0.5, 0.12).translate(0, Y + 3, -77.6), stone));
   for (const s of [-1, 1]) parts.push(tint(slab(0.5, 1, 1.6, 0.08).translate(s * 1.6, Y + 1.9, -76.9), 0xe8dab6));
-  const M = new THREE.Mesh(merge(parts), paint({ flatShading: true }, { rim: 0.35 })); M.castShadow = true; M.receiveShadow = true; root.add(M);
+  // Innfelt solhjul på tronryggen med stråler av gull.
+  parts.push(tint(at(new THREE.TorusGeometry(1.03, .1, 6, 36), 0, Y + 4.6, -77.27), 0xf3b749));
+  for (let i = -5; i <= 5; i++) {
+    const a = i * .288, length = i % 2 ? .66 : .93;
+    parts.push(tint(at(new THREE.ConeGeometry(.146, length, 5),
+      Math.sin(a) * (1+length/2), Y + 4.6 + Math.cos(a) * (1+length/2), -77.27, 0, 0, -a), 0xf5b854));
+  }
+  const M = new THREE.Mesh(merge(parts), masonry()); M.castShadow = true; M.receiveShadow = true; root.add(M);
   // Kjempesoppene bak ruinen: landemerket man ser fra den første bakken.
   const king = new THREE.Group(), km = paint({}, { glow: true, rim: 0.6 });
   for (const [x, z, R, h, c] of [[0, -84, 9.5, 21, "red"], [-13, -82, 5, 12.5, "gold"], [12.5, -83, 6, 14.5, "violet"], [-21, -79, 3.4, 8, "red"], [21.5, -80, 3.6, 9, "blue"]] as const) { const m = new THREE.Mesh(mushroom(r, { r: R, stem: R * 0.24, color: c, tall: h + 3 }, 17), km); m.position.set(x, Y + h, z); m.rotation.z = x * -0.006; m.castShadow = true; m.receiveShadow = true; king.add(m); }
@@ -273,9 +482,19 @@ function board(root: THREE.Group): THREE.InstancedMesh {
   return tiles;
 }
 
-export function buildForest(g: Ground, detail: number): Forest {
-  const root = new THREE.Group(), r = rng(606), caps = new Map<string, Cap>(), capPaint = paint({}, { glow: true, rim: 0.55 });
-  trees(root, g, detail); boulders(root, g); flowers(root, g, detail);
+export function buildForest(g: Ground, detail: number, reduced = false): Forest {
+  const root = new THREE.Group(), r = rng(606), caps = new Map<string, Cap>(), capPaint = paint({ standard: true, roughness: .49 }, {
+    glow: true, rim: .58, vertexHead: "varying vec3 vCap;", vertex: "vCap=position;",
+    fragmentHead: `varying vec3 vCap; ${NOISE}`,
+    color: `
+      vec2 u=vCap.xz+vCap.y*.37;
+      float grain=fbm(u*6.)*.66+vnoise(u*42.)*.34;
+      float stem=vnoise(vCap.xz*24.+.7*vCap.y);
+      diffuseColor.rgb*=mix(.71+.41*stem,.74+.53*grain,smoothstep(-.65,-.16,vCap.y));
+    `,
+  });
+  trees(root, g, detail); boulders(root, g); flowers(root, g, detail); root.add(reeds(g));
+  if (!reduced) root.add(leafFall(g, detail));
   const lamps = props(root, g);
   for (const m of MUSHROOMS) {
     const mesh = new THREE.Mesh(mushroom(r, { ...m, tall: m.top - g.terrain(m.x, m.z) + 0.4 }), capPaint), group = new THREE.Group();

@@ -9,7 +9,7 @@ export const shared = {
   uHero: { value: new THREE.Vector3(0, -99, 0) },
   uRim: { value: new THREE.Color(0xffe2b0) },
   uSky: { value: new THREE.Color(0xa9dcf5) },
-  uSun: { value: new THREE.Vector3(0.45, 0.72, 0.52).normalize() },
+  uSun: { value: new THREE.Vector3(0.56, 0.78, -0.44).normalize() },
   /** Hvor mørke skyskyggene er (0 = ingen), og hvor sterkt det som lyser, lyser. Stemningen i hvert område stiller dem. */
   uCloud: { value: 1 },
   uGlow: { value: 1 },
@@ -52,7 +52,7 @@ export function paint(base: THREE.MeshLambertMaterialParameters & { standard?: b
         float rimF = pow(1. - saturate(dot(normalize(normal), normalize(vViewPosition))), 3.);
         outgoingLight += uRim * diffuseColor.rgb * rimF * ${(x.rim ?? 0.35).toFixed(3)} * (.35 + .65 * saturate((inverseTransformDirection(normal, viewMatrix)).y + .3));
         ${x.fill ? `outgoingLight += diffuseColor.rgb * vec3(.86,.95,1.) * ${x.fill.toFixed(3)};` : ""}
-        { vec2 cq=vCloud*.03+vec2(uTime*.022,uTime*.013); float cn=clN(cq)*.62+clN(cq*2.3+7.)*.38; outgoingLight*=mix(vec3(1.),vec3(.66,.72,.86),smoothstep(.5,.3,cn)*uCloud*.62); }
+        { vec2 cq=vCloud*.03+vec2(uTime*.022,uTime*.013); float cn=clN(cq)*.62+clN(cq*2.3+7.)*.38; outgoingLight*=mix(vec3(1.),vec3(.66,.72,.86),(1.-smoothstep(.31,.65,cn))*uCloud*.87); }
         ${x.glow ? "outgoingLight += diffuseColor.rgb * vGlow * 1.9 * uGlow;" : ""}
         #include <opaque_fragment>`);
   };

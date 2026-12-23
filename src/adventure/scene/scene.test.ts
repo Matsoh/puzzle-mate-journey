@@ -22,6 +22,29 @@ describe("the forest is built from the level's numbers", () => {
   it("contains no broken shapes", () => {
     for (const root of [forest.root, land]) root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; const p = m.geometry.attributes["position"]!.array; let ok = true; for (let i = 0; i < p.length; i++) if (!Number.isFinite(p[i])) { ok = false; break; } expect(ok, m.uuid).toBe(true); });
   });
+  it("keeps canopy shading bounded and leaves open ground in full light", () => {
+    const mask = (land.children[0] as THREE.Mesh).geometry.getAttribute("underTree");
+    let dark = 1, bright = 0;
+    for (let i = 0; i < mask.count; i++) {
+      dark = Math.min(dark, mask.getX(i));
+      bright = Math.max(bright, mask.getX(i));
+    }
+    expect(dark).toBeGreaterThanOrEqual(0);
+    expect(dark).toBeLessThan(.5);
+    expect(bright).toBe(1);
+  });
+  it("reserves zero alpha and surface depth for reflected water, never for the waterfall", () => {
+    const water = new Water(ground);
+    const materials = water.group.children.map((m) => (m as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>).material);
+    const surfaces = materials.filter((m) => m.blending === THREE.CustomBlending);
+    expect(surfaces).toHaveLength(3);
+    for (const mat of surfaces) {
+      expect(mat.depthWrite).toBe(true);
+      expect(mat.blendSrcAlpha).toBe(THREE.ZeroFactor);
+      expect(mat.blendDstAlpha).toBe(THREE.ZeroFactor);
+    }
+    expect(materials.filter((m) => !m.depthWrite)).toHaveLength(1);
+  });
   it("stays light enough for an iPad, and is split so only what the camera sees is drawn", () => {
     expect(triangles(forest.root) + triangles(land)).toBeLessThan(900_000);
     expect(cells.length).toBeGreaterThan(60);

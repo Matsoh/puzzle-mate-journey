@@ -10,16 +10,16 @@ const rgb = (hex: number) => { const c = new THREE.Color(hex); return `vec3(${c.
 const GRASS = /* glsl */ `
 vec3 grassAt(vec3 w){
   float a=fbm(w.xz*.085), b=vnoise(w.xz*.42+11.);
-  vec3 c=mix(${rgb(0x3f9a3a)}, ${rgb(0x86c93f)}, smoothstep(.28,.72,a));
-  c=mix(c, ${rgb(0xc6dc55)}, smoothstep(.62,.9,b)*.45);
-  c=mix(c, ${rgb(0x2c7a52)}, smoothstep(.55,.2,a)*.5);
+  vec3 c=mix(${rgb(0x217353)}, ${rgb(0x87b343)}, smoothstep(.28,.72,a));
+  c=mix(c, ${rgb(0xbad96d)}, smoothstep(.62,.9,b)*.45);
+  c=mix(c, ${rgb(0x195442)}, (1.-smoothstep(.2,.55,a))*.5);
   c=mix(c, mix(${rgb(0xb3c94a)}, ${rgb(0xe2b84a)}, b), smoothstep(6.,9.,w.y)*.55);
   return mix(c, mix(${rgb(0x9aa85c)}, ${rgb(0xc07ab0)}, smoothstep(.45,.8,b)), smoothstep(11.5,14.,w.y)*.42);
 }`;
 
 export function terrain(g: Ground): THREE.Group {
   const { cols, rows, heights, level } = g, n = cols * rows, step = (level.maxX - level.minX) / (cols - 1);
-  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), mask = new Float32Array(n * 3), index = new Uint32Array((cols - 1) * (rows - 1) * 6);
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), mask = new Float32Array(n * 3), shade = new Float32Array(n).fill(1), index = new Uint32Array((cols - 1) * (rows - 1) * 6);
   const H = (i: number, j: number) => heights[Math.max(0, Math.min(rows - 1, j)) * cols + Math.max(0, Math.min(cols - 1, i))]!;
   for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
     const k = j * cols + i, x = level.minX + i * step, z = level.minZ + j * step, y = heights[k]!;
@@ -31,29 +31,60 @@ export function terrain(g: Ground): THREE.Group {
     mask[k * 3 + 1] = Math.min(1, Math.max(0, (1 - nor[k * 3 + 1]!) * 3.1 - 0.35));
     mask[k * 3 + 2] = water > -99 ? Math.max(0, Math.min(1, 1 - (y - water - 0.05) / 0.55)) : 0;
   }
+  // Bred, myk skygge under trær, også uten etterbehandling på små skjermer.
+  for (const t of TREES) {
+    const radius = t.r * 3.8;
+    for (let j = Math.max(0, Math.floor((t.z - radius - level.minZ) / step)); j < rows && level.minZ + j * step < t.z + radius; j++) {
+      for (let i = Math.max(0, Math.floor((t.x - radius - level.minX) / step)); i < cols && level.minX + i * step < t.x + radius; i++) {
+        const d = ((level.minX + i * step - t.x) ** 2 + (level.minZ + j * step - t.z) ** 2) / (radius * radius);
+        const k = j * cols + i;
+        shade[k] = Math.min(shade[k]!, 1 - 0.69 * Math.max(0, 1 - d) ** 3);
+      }
+    }
+  }
   let o = 0;
   for (let j = 0; j < rows - 1; j++) for (let i = 0; i < cols - 1; i++) { const a = j * cols + i; index[o++] = a; index[o++] = a + cols; index[o++] = a + 1; index[o++] = a + 1; index[o++] = a + cols; index[o++] = a + cols + 1; }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.BufferAttribute(pos, 3)); geo.setAttribute("normal", new THREE.BufferAttribute(nor, 3)); geo.setAttribute("mask", new THREE.BufferAttribute(mask, 3));
+  geo.setAttribute("underTree", new THREE.BufferAttribute(shade, 1));
   geo.setIndex(new THREE.BufferAttribute(index, 1));
   const m = paint({ vertexColors: false }, {
     rim: 0.12,
-    vertexHead: "attribute vec3 mask; varying vec3 vMask; varying vec3 vW;",
-    vertex: "vMask=mask; vW=position;",
-    fragmentHead: `varying vec3 vMask; varying vec3 vW; ${NOISE} ${GRASS}`,
+    vertexHead: "attribute float underTree; attribute vec3 mask; varying vec4 vMask; varying vec3 vW;",
+    vertex: "vMask=vec4(mask,underTree); vW=position;",
+    fragmentHead: `varying vec4 vMask; varying vec3 vW; ${NOISE} ${GRASS}`,
     color: `
       vec3 grass=grassAt(vW); float n1=fbm(vW.xz*.9), n2=vnoise(vW.xz*3.1);
-      grass*=(.84+.24*n2)*(.9+.2*vnoise(vW.xz*vec2(9.,13.)));
-      vec3 dirt=mix(${rgb(0xc99a62)}, ${rgb(0xe8c88e)}, n1); dirt=mix(dirt, ${rgb(0xa9764a)}, smoothstep(.62,.7,vnoise(vW.xz*1.6+3.))*.34);
+      vec2 groundUV=vW.xz;
+      float fine=1.-smoothstep(15.,45.,length(vViewPosition));
+      float grit=vnoise(groundUV*49.);
+      float patches=vnoise(groundUV*11.);
+      grass*=(.66+.42*n2)*(.75+.46*patches)*(.79+.37*grit);
+      vec3 dirt=mix(${rgb(0x976341)}, ${rgb(0xe3ba7f)}, n1); dirt=mix(dirt, ${rgb(0x895637)}, smoothstep(.62,.7,vnoise(vW.xz*1.6+3.))*.34);
       vec3 stone=mix(${rgb(0x8d8478)}, ${rgb(0xcdbf9f)}, smoothstep(.25,.8,fbm(vec2(vW.x*.25+vW.z*.25, vW.y*1.5))));
       stone=mix(stone, ${rgb(0x6d7489)}, smoothstep(.5,.75,vnoise(vec2(vW.x*.6-vW.z*.4, vW.y*2.6)))*.6);
-      stone=mix(stone, grass*.8, smoothstep(.55,.8,n1)*.35);
-      vec3 c=mix(grass, dirt, smoothstep(.42,.52,vMask.x*.9+(n1-.5)*.5));
+      vec2 faceUV=vec2(vW.x-.63*vW.z,vW.y);
+      float sediment=fbm(faceUV*vec2(1.8,3.5)+n1*2.);
+      stone*=.59+.58*sediment+.18*vnoise(faceUV*23.);
+      stone=mix(stone,grass*.75,smoothstep(.51,.79,sediment+.23*n1)*.57);
+      float trail=smoothstep(.37,.55,vMask.x*.91+(n1-.5)*.51+(patches-.5)*.22);
+      vec2 cell=groundUV*vec2(5.3,6.7);
+      vec2 pos=floor(cell), chip=fract(cell)-.5;
+      chip+=vec2(h21(pos),h21(pos+22.3))*.4-.2;
+      float pebble=length(chip)*mix(3.9,9.,h21(pos+4.));
+      float stones=fine*smoothstep(.33,.8,n2)*(1.-smoothstep(.74,1.12,pebble));
+      dirt*=.78+.3*patches+.15*(grit-.5)*fine;
+      dirt=mix(dirt,vec3(.51,.367,.21)*(.9+.65*chip.y-.38*pebble),stones);
+      vec3 c=mix(grass,dirt,trail);
       c=mix(c, mix(${rgb(0xe9d9a4)}, ${rgb(0xb79c66)}, n1), smoothstep(.35,.6,vMask.z+(n1-.5)*.3)*(1.-vMask.y));
-      c=mix(c, stone, smoothstep(.35,.6,vMask.y+(n2-.5)*.25));
-      diffuseColor.rgb=c;`,
+      float rockFace=smoothstep(.27,.71,vMask.y+(sediment-.5)*.29);
+      c=mix(c,stone,rockFace);
+      patches=mix(patches,sediment,rockFace);
+      grit=mix(grit,vnoise(faceUV*41.),rockFace);
+      c*=mix(vec3(.62,.71,.74),vec3(1.),smoothstep(.0,.9,1.-vMask.z));
+      diffuseColor.rgb=c*vMask.w*(.83+.28*patches+.24*(grit-.5)*fine);`,
     // Fjellet får kantete flater, gresset forblir mykt.
-    normal: "vec3 facet=normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition))); normal=normalize(mix(normal,facet,smoothstep(.35,.7,vMask.y)*.75));",
+    normal: "vec3 facet=normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition))); normal=normalize(mix(normal,facet,smoothstep(.35,.7,vMask.y)*.48));",
   });
   return split(geo, m, 24);
 }
@@ -77,7 +108,14 @@ export class Grass {
   private readonly chunks: { mesh: THREE.Mesh; geo: THREE.InstancedBufferGeometry; full: number; x: number; z: number }[] = [];
   constructor(g: Ground, density: number) {
     const L = g.level, r = rng(4711);
-    const blade = new Float32Array([-1, 0, 0, 1, 0, 0, -0.72, 0.42, 0, 0.72, 0.42, 0, -0.36, 0.78, 0, 0.36, 0.78, 0, 0, 1, 0]), idx = [0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5, 4, 5, 6], up = new Float32Array(21).map((_, i) => (i % 3 === 1 ? 1 : 0));
+    // Tre smale strå fra hver rot, med like mange trekanter som ett bredt strå.
+    const blade = new Float32Array([
+      -.71, 0, 0, .71, 0, 0, -.42, .56, 0, .42, .56, 0, 0, 1, 0,
+      -.89, 0, -1, .26, 0, -1, -2.84, .79, -1,
+      -.22, 0, 1, .84, 0, 1, 2.33, .62, 1,
+    ]);
+    const idx = [0,1,2, 2,1,3, 2,3,4, 5,6,7, 8,9,10];
+    const up = new Float32Array(blade.length).map((_, i) => (i % 3 === 1 ? 1 : 0));
     const mat = paint({ vertexColors: false, side: THREE.DoubleSide }, {
       rim: 0.5,
       vertexHead: `attribute vec4 at4; attribute vec4 look; varying vec3 vTone; ${NOISE} ${GRASS}`,
@@ -87,10 +125,10 @@ export class Grass {
         float lean=look.y+ (gust-.35)*.85 + .1*sin(uTime*2.3+root.x*1.7+root.z);
         vec2 dir=vec2(cos(look.x),sin(look.x)); vec2 wind=normalize(vec2(.8,.45));
         transformed=root+vec3(-dir.y*position.x*look.z,0.,dir.x*position.x*look.z);
-        transformed.xz+=(dir*look.y*.5+wind*lean*.55)*t*t*hgt; transformed.y+=t*hgt*(1.-.22*lean*lean*t);
+        transformed.xz+=dir*position.z*t*hgt*.21+(dir*look.y*.5+wind*lean*.55)*t*t*hgt; transformed.y+=t*hgt*(1.-.22*lean*lean*t);
         vec2 away=root.xz-uHero.xz; float near=(1.-smoothstep(.25,1.15,length(away)))*(1.-smoothstep(.3,1.4,abs(uHero.y-root.y)));
         transformed.xz+=normalize(away+1e-4)*near*t*.55; transformed.y-=near*t*hgt*.55;
-        vTone=grassAt(root)*(.64+.64*t)*(.88+.3*look.w); vTone=mix(vTone,vTone*vec3(1.25,1.18,.7),t*t*.55);`,
+        vTone=grassAt(root)*(.44+.94*t)*(.79+.35*look.w+.08*position.z); vTone=mix(vTone,vTone*vec3(1.25,1.18,.7),t*t*.55);`,
       fragmentHead: "varying vec3 vTone;", color: "diffuseColor.rgb=vTone;",
       // Baksiden av et strå lyses som forsiden – ellers blir annethvert strå svart.
       normal: "normal=normalize(vNormal);",
@@ -103,7 +141,7 @@ export class Grass {
         const x = cx + r() * CHUNK, z = cz + r() * CHUNK;
         if (!grows(g, x, z, r() * 0.7)) continue;
         const tuft = 0.5 + 0.9 * Math.max(0, Math.sin(x * 0.7) * Math.cos(z * 0.6)), y = g.terrain(x, z);
-        at4.push(x, y - 0.04, z, (0.2 + r() * 0.3) * (0.75 + tuft * 0.55)); look.push(r() * 6.283, 0.15 + r() * 0.5, 0.028 + r() * 0.026, r());
+        at4.push(x, y - 0.04, z, (0.17 + r() * 0.27) * (0.75 + tuft * 0.55)); look.push(r() * 6.283, 0.15 + r() * 0.5, 0.024 + r() * 0.021, r());
       }
       const full = at4.length / 4;
       if (!full) continue;
@@ -136,24 +174,41 @@ export class Water {
   }
   private surface(): THREE.ShaderMaterial {
     return new THREE.ShaderMaterial({
-      uniforms: this.uniforms, transparent: true, depthWrite: false,
+      // Behold vanlig fargeblanding. Null i alfakanalen merker synlig vann for speilingen i Post.
+      uniforms: this.uniforms, transparent: true, depthWrite: true,
+      blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.ZeroFactor,
       vertexShader: /* glsl */ `attribute float depth; attribute float flow; varying vec3 vW; varying float vD,vF; uniform float uTime;
         void main(){ vec3 p=position; p.y+=.035*sin(p.x*.9+uTime*1.4)+.03*sin(p.z*1.3-uTime*1.1); vW=p; vD=depth; vF=flow; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`,
       fragmentShader: /* glsl */ `varying vec3 vW; varying float vD,vF; uniform float uTime; uniform vec3 uSun,uSky,uHero,fogColor; uniform float fogDensity; ${NOISE}
         float waves(vec2 p){ return fbm(p*.55+vec2(uTime*.32*vF,uTime*.07))+.6*vnoise(p*1.7-vec2(uTime*.5*vF,uTime*.16)); }
         void main(){
-          vec3 V=normalize(cameraPosition-vW); float e=.12; float h=waves(vW.xz);
-          vec3 N=normalize(vec3(h-waves(vW.xz+vec2(e,0.)),.34,h-waves(vW.xz+vec2(0.,e))));
-          float fr=pow(1.-max(0.,dot(N,V)),3.2);
-          float deep=smoothstep(.05,1.7,vD+(h-.8)*.25);
-          vec3 c=mix(${rgb(0x7ff0d8)}, ${rgb(0x0f8fb4)}, deep); c=mix(c, ${rgb(0x0a4f86)}, smoothstep(1.2,2.6,vD)*.6);
-          float web=vnoise(vW.xz*1.5+vec2(uTime*.35*vF,0.))+vnoise(vW.xz*1.5-vec2(uTime*.2,uTime*.24)+9.); web=1.-abs(web-1.); c+=${rgb(0xbffcf0)}*pow(web,11.)*(1.-deep*.6)*.4;
-          c=mix(c, mix(uSky,vec3(.3,.62,.5),.45), fr*.55);
-          float spec=pow(max(0.,dot(reflect(-uSun,N),V)),90.); c+=vec3(1.,.93,.75)*spec*3.2;
-          float foam=smoothstep(.34,.0,vD+.16*sin(uTime*1.3+vW.x*.8+vW.z*.6)+(vnoise(vW.xz*3.2+uTime*.3)-.5)*.35);
-          float ringd=length(vW.xz-uHero.xz); float ring=(1.-smoothstep(.0,.09,abs(fract(ringd*.9-uTime*1.1)-.5)-.36))*smoothstep(1.9,.4,ringd)*step(abs(uHero.y-vW.y),.9);
-          foam=max(foam,ring*.6); c=mix(c,vec3(1.),foam*.85);
-          float a=mix(.62,.93,deep); a=max(a,fr); a=max(a,foam*.9); a*=smoothstep(-.02,.05,vD);
+          if(vD<-.01)discard;
+          vec3 V=normalize(cameraPosition-vW); float e=.091;
+          float h=waves(vW.xz);
+          vec2 grad=vec2(h-waves(vW.xz+vec2(e,0.)),h-waves(vW.xz+vec2(0.,e)));
+          vec3 N=normalize(vec3(grad.x,.48,grad.y));
+          float fr=pow(1.-clamp(dot(N,V),.0,1.),3.);
+          float deep=smoothstep(.0,1.23,vD+(h-.8)*.31);
+          vec3 c=mix(${rgb(0x4cbdac)}, ${rgb(0x07667b)}, deep);
+          c=mix(c,${rgb(0x0d435f)},smoothstep(1.,2.5,vD));
+          // Solmønstre på bunnen, med skarp kjerne og glidende, bredere ytterkant.
+          vec2 p=vW.xz*2.4+grad*.48;
+          float web=vnoise(p+vec2(uTime*.58*vF,0.))+vnoise(p*1.26-vec2(uTime*.2,uTime*.42)+9.);
+          c+=vec3(.46,.91,.83)*pow(max(0.,1.-abs(web-1.)),21.)*(1.-deep*.83)*.24;
+          vec3 R=reflect(-V,N);
+          c=mix(c,mix(vec3(.054,.198,.171),uSky,smoothstep(.01,.56,R.y)),.12+fr*.62);
+          float spec=max(0.,dot(R,uSun));
+          c+=vec3(1.,.86,.56)*(pow(spec,165.)*4.1+pow(spec,18.)*.29);
+          float shoal=vD+.061*sin(uTime*1.8+vW.x*1.6+vW.z)+(vnoise(vW.xz*4.6+uTime*.44)-.5)*.22;
+          float foam=1.-smoothstep(.015,.132,shoal);
+          float ringd=length(vW.xz-uHero.xz);
+          float ring=(1.-smoothstep(.0,.093,abs(fract(ringd*1.1-uTime*.94)-.5)))*(1.-smoothstep(.25,2.,ringd))*step(abs(uHero.y-vW.y),.86);
+          float impact=length((vW.xz-vec2(${FALL.x.toFixed(1)},-30.55))*vec2(.64,1.));
+          float spray=1.-smoothstep(.4,1.95,impact+.67*(h-.8));
+          c+=vec3(.16,.38,.39)*smoothstep(.74,.97,sin(impact*8.-uTime*4.+h*3.))*(1.-smoothstep(.8,3.6,impact));
+          foam=max(max(foam,ring*.7),spray); c=mix(c,vec3(.86,1.,.98),foam*.84);
+          float a=mix(.68,.95,deep); a=max(a,fr); a=max(a,foam*.92); a*=smoothstep(-.02,.046,vD);
           float f=1.-exp(-pow(fogDensity*length(cameraPosition-vW),2.)); gl_FragColor=vec4(mix(c,fogColor,f),a);
         }`,
     });
@@ -182,9 +237,12 @@ export class Water {
       uniforms: this.uniforms, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       vertexShader: "varying vec2 vUv; varying vec3 vW; void main(){ vUv=uv; vW=position; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }",
       fragmentShader: /* glsl */ `varying vec2 vUv; varying vec3 vW; uniform float uTime,fogDensity; uniform vec3 fogColor; ${NOISE}
-        void main(){ float drop=smoothstep(7.6,6.6,vW.y); float sp=mix(1.1,4.6,drop); vec2 q=vec2(vUv.x*mix(5.,7.,drop),vUv.y*mix(1.1,.55,drop)-uTime*sp*mix(.6,.5,drop));
-          float s=fbm(q)*.7+vnoise(q*vec2(3.,1.4))*.4; vec3 c=mix(${rgb(0x37a9c9)}, vec3(1.), smoothstep(.5,.86,s)*mix(.3,1.,drop)); c=mix(c,vec3(1.),drop*.25+smoothstep(3.2,1.3,vW.y)*.5);
-          float edge=smoothstep(0.,.09,vUv.x)*smoothstep(1.,.91,vUv.x); float a=mix(.72,.86,s)*edge; a*=1.-.35*drop*smoothstep(.55,.3,s);
+        void main(){ float drop=1.-smoothstep(6.6,7.6,vW.y); float sp=mix(1.1,4.6,drop); vec2 q=vec2(vUv.x*mix(5.,7.,drop),vUv.y*mix(1.1,.55,drop)-uTime*sp*mix(.6,.5,drop));
+          float s=fbm(q)*.7+vnoise(q*vec2(3.,1.4))*.4; vec3 c=mix(${rgb(0x37a9c9)}, vec3(1.), smoothstep(.5,.86,s)*mix(.3,1.,drop)); c=mix(c,vec3(1.),drop*.25+(1.-smoothstep(1.3,3.2,vW.y))*.5);
+          float streak=fbm(vec2(vUv.x*35.+.48*sin(vUv.y*2.+uTime),vUv.y*1.4-uTime*6.));
+          c=mix(c*vec3(.48,.79,.94),vec3(.95,1.,1.),smoothstep(.37,.81,streak)*drop);
+          float edge=smoothstep(0.,.09,vUv.x)*(1.-smoothstep(.91,1.,vUv.x));
+          float a=mix(.72,.88,s)*edge; a*=1.-.34*drop*(1.-smoothstep(.3,.55,s));
           float f=1.-exp(-pow(fogDensity*length(cameraPosition-vW),2.)); gl_FragColor=vec4(mix(c*1.12,fogColor,f),a); }`,
     }));
     mesh.renderOrder = 3;

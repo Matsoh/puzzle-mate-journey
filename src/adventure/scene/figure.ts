@@ -103,5 +103,5 @@ export class Figure {
 }
 const E = new THREE.Euler(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), M = new THREE.Matrix4();
 /** Heltene er sydd av filt og plysj: matt, lodden i kanten, og med fibre man ser på nært hold. */
-export const feltPaint = () => paint({ standard: true, roughness: 0.92 }, { glow: true, rim: 1.2, fill: 0.36, vertexHead: "varying vec3 vBind;", vertex: "vBind=position;", fragmentHead: `varying vec3 vBind; ${NOISE}`, color: "float fz=vnoise(vBind.xy*44.+vBind.z*19.)*.55+vnoise(vBind.zy*97.+3.)*.45; diffuseColor.rgb*=.82+.34*fz;" });
-export const figurePaint = () => paint({ standard: true, roughness: 0.62 }, { glow: true, rim: 0.9, fill: 0.2 });
+export const feltPaint = () => paint({ standard: true, roughness: 0.92 }, { glow: true, rim: 1.35, fill: 0.47, vertexHead: "varying vec3 vBind;", vertex: "vBind=position;", fragmentHead: `varying vec3 vBind; ${NOISE}`, color: "float fz=vnoise(vBind.xy*44.+vBind.z*19.)*.55+vnoise(vBind.zy*97.+3.)*.45; float fuzz=pow(1.-clamp(dot(normalize(vNormal),normalize(vViewPosition)),0.,1.),2.); diffuseColor.rgb=diffuseColor.rgb*(.79+.43*fz)+vec3(.043,.06,.095)*fuzz*(.6+fz);" });
+export const figurePaint = () => paint({ standard: true, roughness: 0.62 }, { glow: true, rim: 0.9, fill: 0.32 });

@@ -127,7 +127,7 @@ export class Adventure {
     this.open = openGates(this.starsBefore());
     this.ground = new Ground(GAFFELSKOGEN, this.open);
     this.scene.add(sky(), terrain(this.ground));
-    this.forest = buildForest(this.ground, detail); this.scene.add(this.forest.root);
+    this.forest = buildForest(this.ground, detail, this.port.reduced); this.scene.add(this.forest.root);
     this.grass = new Grass(this.ground, small ? 5 : 8); this.scene.add(this.grass.group);
     this.water = new Water(this.ground); this.water.uniforms.fogColor.value.copy(fog.color); this.water.uniforms.fogDensity.value = fog.density; this.scene.add(this.water.group);
     this.scene.add(this.fx.points, pollen(small ? 260 : 420), this.rays());
@@ -252,7 +252,7 @@ export class Adventure {
     // Skyggekartet følger helten i hele teksler, så kantene ikke kryper.
     const cx = h.x - Math.sin(this.rig.yaw) * 8, cz = h.z - Math.cos(this.rig.yaw) * 8, texel = 52 / this.sun.shadow.mapSize.x, D = shared.uSun.value;
     const px = Math.round(cx / texel) * texel, pz = Math.round(cz / texel) * texel; this.sun.target.position.set(px, h.y, pz); this.sun.position.set(px + D.x * 60, h.y + D.y * 60, pz + D.z * 60);
-    this.gl.info.reset(); this.post.render(this.scene, this.camera);
+    this.gl.info.reset(); this.post.render(this.scene, this.camera, this.t);
   }
 
   // ─── Ett steg ─────────────────────────────────────────────────────────────
@@ -497,6 +497,7 @@ export class Adventure {
     const m = MOODS[id], k = this.stepped < 0.5 ? 1 : ease(0.8, dt), fog = this.scene.fog as THREE.FogExp2;
     this.sun.color.lerp(C1.setHex(m.sun), k); this.sun.intensity += (m.power - this.sun.intensity) * k;
     this.hemi.color.lerp(C1.setHex(m.sky), k); this.hemi.groundColor.lerp(C1.setHex(m.ground), k); this.hemi.intensity += (m.hemi - this.hemi.intensity) * k;
+    shared.uSky.value.copy(this.hemi.color);
     fog.color.lerp(C1.setHex(m.fog), k); fog.density += (m.dens - fog.density) * k; this.water.uniforms.fogColor.value.copy(fog.color); this.water.uniforms.fogDensity.value = fog.density;
     this.post.tint.lerp(V1.set(m.tint[0], m.tint[1], m.tint[2]), k); this.post.glow += (m.bloom - this.post.glow) * k;
     shared.uGlow.value += (m.glow - shared.uGlow.value) * k; shared.uCloud.value += (m.cloud - shared.uCloud.value) * k;
@@ -522,7 +523,7 @@ export class Adventure {
     // Lysstråler som siver ned mellom trærne.
     const list: THREE.BufferGeometry[] = [], D = shared.uSun.value;
     for (const [x, z, y, w] of [[-9, 24, 0, 2.4], [12, 33, 0, 2], [3, -13, 1, 2.6], [-11, -20, 1, 2.2], [14, -20, 1, 1.8], [-8, -44, 8, 2.4], [-4, -66, 13, 2.8], [22, 18, 0, 2]] as const) { const g = new THREE.CylinderGeometry(w * 0.55, w * 1.25, 19, 14, 1, true); g.translate(0, 9.5, 0); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(D.x, D.y, D.z))); g.translate(x, y, z); list.push(g); }
-    const g = merge(list), m = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { uTime: shared.uTime }, vertexShader: "varying vec2 vUv; varying vec3 vN,vV,vP; void main(){ vUv=uv; vP=position; vec4 v=modelViewMatrix*vec4(position,1.); vV=-v.xyz; vN=normalMatrix*normal; gl_Position=projectionMatrix*v; }", fragmentShader: "varying vec2 vUv; varying vec3 vN,vV,vP; uniform float uTime; void main(){ float e=pow(abs(dot(normalize(vN),normalize(vV))),1.6); float a=e*smoothstep(0.,.28,vUv.y)*smoothstep(1.,.45,vUv.y)*(.75+.25*sin(uTime*.4+vP.x))*smoothstep(3.,9.,length(vV)); gl_FragColor=vec4(vec3(1.,.9,.62)*a*.105,1.); }" }));
+    const g = merge(list), m = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { uTime: shared.uTime }, vertexShader: "varying vec2 vUv; varying vec3 vN,vV,vP; void main(){ vUv=uv; vP=position; vec4 v=modelViewMatrix*vec4(position,1.); vV=-v.xyz; vN=normalMatrix*normal; gl_Position=projectionMatrix*v; }", fragmentShader: "varying vec2 vUv; varying vec3 vN,vV,vP; uniform float uTime; void main(){ float e=pow(abs(dot(normalize(vN),normalize(vV))),1.6); float a=e*smoothstep(0.,.28,vUv.y)*(1.-smoothstep(.45,1.,vUv.y))*(.75+.25*sin(uTime*.4+vP.x))*smoothstep(3.,9.,length(vV)); gl_FragColor=vec4(vec3(1.,.88,.56)*a*.083,1.); }" }));
     m.renderOrder = 4; return m;
   }
 
@@ -735,10 +736,10 @@ export class Adventure {
 }
 type Mood = { sun: number; power: number; sky: number; ground: number; hemi: number; fog: number; dens: number; tint: [number, number, number]; glow: number; bloom: number; cloud: number };
 const MOODS: Record<Area["id"], Mood> = {
-  clearing: { sun: 0xffe4ba, power: 2.85, sky: 0xc4e2ff, ground: 0x8f9a62, hemi: 2.15, fog: 0xbfe3ea, dens: 0.0074, tint: [1, 1, 1], glow: 1, bloom: 0.55, cloud: 1 },
-  mushrooms: { sun: 0xfff1cc, power: 2.45, sky: 0xb2ecf2, ground: 0x6fa07a, hemi: 2.3, fog: 0xa6e2da, dens: 0.0092, tint: [0.96, 1.02, 1.035], glow: 1.8, bloom: 0.72, cloud: 0.8 },
-  heights: { sun: 0xffd49a, power: 3.1, sky: 0xd8e6ff, ground: 0xa89a5a, hemi: 2.1, fog: 0xf0dfc0, dens: 0.0066, tint: [1.045, 1, 0.94], glow: 1, bloom: 0.55, cloud: 1.1 },
-  ruin: { sun: 0xffc4a8, power: 2.9, sky: 0xd9c9ff, ground: 0xa98aa0, hemi: 2.2, fog: 0xe6d6e6, dens: 0.0076, tint: [1.03, 0.985, 1.02], glow: 1.35, bloom: 0.66, cloud: 0.7 },
+  clearing: { sun: 0xffdfac, power: 3.65, sky: 0xb9d9ff, ground: 0x93a670, hemi: 1.6, fog: 0x91bed6, dens: 0.0087, tint: [1, 1, 1], glow: 1, bloom: 0.36, cloud: 1 },
+  mushrooms: { sun: 0xffe6b5, power: 2.98, sky: 0x98d4eb, ground: 0x668b78, hemi: 1.79, fog: 0x77b8bc, dens: 0.011, tint: [0.96, 1.02, 1.035], glow: 1.8, bloom: 0.49, cloud: 0.8 },
+  heights: { sun: 0xffd49a, power: 3.1, sky: 0xd8e6ff, ground: 0xa89a5a, hemi: 1.64, fog: 0xe2c9ad, dens: 0.0066, tint: [1.045, 1, 0.94], glow: 1, bloom: 0.55, cloud: 1.1 },
+  ruin: { sun: 0xffc4a8, power: 2.9, sky: 0xd9c9ff, ground: 0xa98aa0, hemi: 1.74, fog: 0xd2b8d5, dens: 0.0076, tint: [1.03, 0.985, 1.02], glow: 1.35, bloom: 0.66, cloud: 0.7 },
 };
 const C1 = new THREE.Color(), V1 = new THREE.Vector3();
 const E = new THREE.Euler(), HOP = new THREE.Color(0x2fe07a);
