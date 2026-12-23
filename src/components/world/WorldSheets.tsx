@@ -233,7 +233,7 @@ function AdventureSheet({ id, onClose, onPlay, onSolve }: { id: string; onClose:
         👾 Skapning fra Goblin-verdenen · {puzzle ? `løs ${PUZZLE_PASS} av ${PUZZLE_SET} på første forsøk` : def.tc === "15+10" ? "15 min + 10 s" : "10 min + 5 s"} · {done ? (puzzle ? "løst – øv så mye du vil" : `omkamp gir ${REMATCH_COINS} mynter`) : `${def.coins} mynter første gang`}
         {boss && !done ? ` · åpner ${world.n < 6 ? "neste verden" : "tronen"}` : ""}
       </p>
-      {boss && state === "locked" && <p className="mt-2 text-sm font-medium">{def.name} sover til du har {ceilingOf(world)} Elo. Du har {eloOf(a)}{bossAwake(a) ? "" : " – slå monstre og løs gåter for å samle mynter"}.</p>}
+      {boss && state === "locked" && <p className="mt-2 text-sm font-medium">{def.name} våkner når du har slått alle i {world.name}{bossAwake(a) ? "" : ` – ${world.stations.filter((s) => !a.cleared[s.id]).length} igjen`} – eller når du har {ceilingOf(world)} Elo. Du har {eloOf(a)}.</p>}
       <div className="mt-5 grid grid-cols-2 gap-3">
         <Button variant="outline" size="lg" onClick={onClose}>Ikke nå</Button>
         {puzzle

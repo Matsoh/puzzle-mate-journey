@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   ADVENTURE_GOAL, ADVENTURE_START, OPEN_AHEAD, PUZZLE_PASS, PUZZLE_SET, REMATCHES_PAID_PER_DAY, REMATCH_COINS, SOFT_GAP, WORLDS,
-  adventureOf, adventureOpponent, adventureView, bossAwake, ceilingOf, coinsToNext, eloOf, emptyAdventure, gameResult, isAdventureOpponent,
+  adventureOf, adventureOpponent, adventureView, bossAwake, ceilingOf, coinsToCeiling, coinsToNext, eloOf, pathCleared, emptyAdventure, gameResult, isAdventureOpponent,
   playElo, puzzleResult, puzzleSet, stationOf, stationState, withChessCoins, type AdventureState,
   OUTFITS, TREASURE, canWear, findsIn, withFind, withWear,
 } from "./adventure";
@@ -43,11 +43,10 @@ describe("the six worlds", () => {
     }
   });
 
-  it("pays most of a world's Elo for beating its creatures, so the road is play and not grinding", () => {
+  it("pays the whole of a world's Elo for beating its creatures, so the road is play and never grinding", () => {
     const first = W1.stations.reduce((n, s) => n + s.coins, 0);
-    const need = ((W1.to - W1.from) / 5) * 100;
-    expect(first).toBeGreaterThan(need * 0.7);
-    expect(first).toBeLessThan(need);
+    expect(first).toBe(((W1.to - W1.from) / 5) * 100);
+    expect(first).toBe(coinsToCeiling(W1));
   });
 });
 
@@ -127,11 +126,35 @@ describe("stations", () => {
     expect(gameResult(p, "w1:gaffel", "win", DAY).p).toBe(p);
   });
 
-  it("wakes the boss when the world is cleared and the Elo number is at the ceiling", () => {
-    let p = clear(me(), W1.stations.map((s) => s.id));
+  it("can always be finished from the inside: the purses along the path reach the ceiling, in every world that is built", () => {
+    for (const w of WORLDS) if (w.stations.length) expect(w.stations.reduce((n, s) => n + s.coins, 0), w.name).toBeGreaterThanOrEqual(coinsToCeiling(w));
+    // Gaffelskogen: exactly enough – the last star is the one that wakes Soppkongen.
+    expect(W1.stations.reduce((n, s) => n + s.coins, 0)).toBe(1600);
+    const ids = W1.stations.map((s) => s.id);
+    const nearly = clear(me(), ids.slice(0, -1));
+    expect(eloOf(nearly.adventure)).toBeLessThan(W1.to); expect(stationState(nearly.adventure, W1.boss.id)).toBe("locked");
+    const all = clear(nearly, ids.slice(-1));
+    expect(eloOf(all.adventure)).toBe(W1.to); expect(stationState(all.adventure, W1.boss.id)).toBe("open");
+  });
+
+  it("wakes the boss for someone who cleared the path while the purses were too small (1300 coins = 1565)", () => {
+    const cleared = Object.fromEntries(W1.stations.map((s) => [s.id, 1]));
+    const stuck = me({ coins: 1300, cleared });
+    expect(pathCleared(stuck.adventure)).toBe(true);
+    expect(eloOf(stuck.adventure)).toBe(1580); expect(bossAwake(stuck.adventure)).toBe(true); expect(coinsToNext(stuck.adventure)).toBe(0);
+    expect(stationState(stuck.adventure, W1.boss.id)).toBe("open");
+    expect(adventureView(stuck, 1500)).toMatchObject({ elo: 1580, bossAwake: true, next: expect.stringContaining("Soppkongen har våknet") });
+    // One station short: the number is what the coins say, and it never jumps in a world without a path.
+    const { [W1.stations[3]!.id]: _, ...short } = cleared;
+    expect(eloOf(me({ coins: 1300, cleared: short }).adventure)).toBe(1565);
+    expect(eloOf(me({ world: 2, coins: 0 }).adventure)).toBe(1580); expect(pathCleared(me({ world: 2 }).adventure)).toBe(false);
+    const won = gameResult(stuck, W1.boss.id, "win", DAY);
+    expect(won.reward).toMatchObject({ first: true, openedWorld: 2, eloBefore: 1580 }); expect(won.p.adventure).toMatchObject({ world: 2, coins: W1.boss.coins });
+  });
+
+  it("wakes the boss when the world is cleared, and keeps the forest open for rematches afterwards", () => {
+    const p = clear(me(), W1.stations.map((s) => s.id));
     expect(Object.keys(p.adventure.cleared)).toHaveLength(W1.stations.length);
-    expect(stationState(p.adventure, W1.boss.id)).toBe("locked");
-    p = withChessCoins(p, 2000);
     expect(stationState(p.adventure, W1.boss.id)).toBe("open");
     const won = gameResult(p, W1.boss.id, "win", DAY).p;
     expect(stationState(won.adventure!, W1.boss.id)).toBe("done");

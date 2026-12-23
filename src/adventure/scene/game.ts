@@ -10,7 +10,7 @@ import { eyeOf, newRig, recenter, stepRig, toWorld, type Rig } from "../camera-r
 import { FEEL, ease, newHero, runHero, wrap, type HeroEvent, type HeroState } from "../controller";
 import { answer, applaud, bonk, newCreature, stepCreature, talk, type Creature, type Scene } from "../creature";
 import { ROUNDS, SIZE, aimHop, danger, hops, isDanger, isFork, type Sq } from "../forkboard";
-import { AREAS, BELLS, BOARD, GAFFELSKOGEN, GATES, GOLD, HOMES, LANTERN, LIGHTS, PATH, areaAt, openGates, pathDistance, type Area } from "../gaffelskogen";
+import { AREAS, BELLS, BOARD, BRIDGE, GAFFELSKOGEN, GATES, GOLD, HOMES, LANTERN, LIGHTS, PATH, areaAt, bridgeRow, openGates, pathDistance, type Area } from "../gaffelskogen";
 import { Ground } from "../ground";
 import { Input } from "../input";
 import type { LastResult, Spot } from "../session";
@@ -222,7 +222,7 @@ export class Adventure {
   guide(on = !this.glim.guide) { this.glim.guide = on; this.set({ guiding: on }); if (on) { sfx.glim(); this.say("Follow Glimt!", 3); } }
   setFlip(on: boolean) { this.input.flipY = on; try { localStorage.setItem("goblin.adv.flipY", on ? "1" : "0"); } catch { /* privat vindu */ } }
 
-  private reachable(s: Spot) { const a = areaAt(s.x, s.z); return !a.gate || this.open.has(a.gate); }
+  private reachable(s: Spot) { const a = areaAt(s.x, s.z); return (!a.gate || this.open.has(a.gate)) && !this.ground.fenced(s.x, s.z); }
   private arrival(a: Area): Spot { const [x, z, face] = a.arrive; return { x, y: this.ground.floor(x, z, 99, 0).y, z, face, yaw: wrap(face + Math.PI) }; }
   private bestArea(): Area { const next = this.view.scenes["forest"]!.find((s) => s.state === "open"), home = HOMES.find((h) => `adv:${h.station}` === next?.id), a = AREAS.find((x) => x.id === home?.area) ?? AREAS[0]!; return !a.gate || this.open.has(a.gate) ? a : AREAS[0]!; }
   private place(s: Spot) { this.hero = newHero(s.x, s.y, s.z, s.face); this.rig = newRig(this.hero); this.rig.yaw = s.yaw; this.glim.x = s.x; this.glim.y = s.y + 1.6; this.glim.z = s.z; }
@@ -274,6 +274,8 @@ export class Adventure {
       const events = runHero(h, { ...dir, jump: f.jump && !busy, hold: f.hold && !busy, glim: f.glim && !busy, boost: look.boots ? 1.08 : 1 }, this.ground, dt, look.cloak ? FEEL.sprint : FEEL.run);
       this.react(events, look);
       this.standOnCreatures();
+      // Skulle han likevel stå bak en stengt port (et gammelt lagret sted, en plattform som bar ham), settes han pent tilbake.
+      if (!scripted && this.ground.fenced(h.x, h.z)) { const back = this.ground.fenced(h.safe.x, h.safe.z) ? this.arrival(this.bestArea()) : { x: h.safe.x, y: h.safe.y, z: h.safe.z, face: h.face, yaw: this.rig.yaw }; this.fx.burst(24, h.x, h.y + 0.9, h.z, 3, { kind: 2, color: 0xffe9a0, size: 0.36 }); this.place(back); sfx.pop(); }
     }
     if (f.recenter) recenter(this.rig, h);
     this.stepActors(dt); this.stepGlim(dt); this.stepTreasure(dt); this.stepWorld(dt); this.stepPals(dt);
@@ -309,6 +311,7 @@ export class Adventure {
   }
   private gap(a: Actor) { return Math.max(1.9, (a.data?.tall ?? 1.5) * 0.55 + 1.1) * (a.c.temper === "king" ? 2.1 : 1); }
 
+  private fence: { gate: string; until: number } | null = null; private fenceFx = 0;
   private react(events: HeroEvent[], look: HeroLook) {
     const h = this.hero, water = this.ground.waterAt(h.x, h.z), wading = water > h.y + 0.05;
     for (const e of events) {
@@ -317,6 +320,11 @@ export class Adventure {
       if (e.type === "bounce") { sfx.bounce(); this.body.kick(4.5); const cap = this.forest.caps.get(e.solid.id); if (cap) cap.squash = 1; this.fx.burst(12, h.x, h.y + 0.1, h.z, 2.6, { kind: 0, color: 0xffd0b0, size: 0.4, life: 0.7, drag: 1.5 }); this.fx.burst(6, h.x, h.y + 0.2, h.z, 3, { kind: 2, color: 0xfff0a0, size: 0.3 }); }
       if (e.type === "lift") { sfx.lift(); for (let i = 0; i < 14; i++) { const a = (i / 14) * 6.283; this.fx.add({ x: h.x + Math.sin(a) * 0.7, y: h.y + 0.5, z: h.z + Math.cos(a) * 0.7, vx: Math.cos(a) * 2, vz: -Math.sin(a) * 2, vy: 0.6, kind: 1, color: this.glimHex, size: 0.36, life: 0.45 }); } }
       if (e.type === "skid") { this.fx.ring(h.x, h.y, h.z, 6, 1.7); sfx.step(); }
+      if (e.type === "fence") {
+        // Han kom borti stjernesløret: et lite gnistregn der han traff, og beskjeden om hva som åpner det.
+        this.fence = { gate: e.gate, until: this.t + 2.6 };
+        if (this.t > this.fenceFx) { this.fenceFx = this.t + 0.4; sfx.pop(); this.fx.burst(9, h.x + Math.sin(h.face) * 0.5, h.y + 1, h.z + Math.cos(h.face) * 0.5, 1.8, { kind: 2, color: 0xffe9a0, size: 0.3, life: 0.6 }); }
+      }
       if (e.type === "splash") { sfx.splash(); this.fx.burst(30, e.x, e.y + 0.1, e.z, 4.6, { kind: 0, color: 0xe6fdff, size: 0.36, gravity: 12, life: 0.8, drag: 0.4 }); this.fx.ring(h.x, h.y, h.z, 10, 2, 0xd8fbff); this.rig.x = h.x; this.rig.z = h.z; }
     }
     const speed = Math.hypot(h.vx, h.vz);
@@ -506,10 +514,12 @@ export class Adventure {
     }
     for (const l of this.forest.lilies) { const s = this.ground.solids.find((x) => x.id === l.id)!; const on = this.hero.on === s ? 0.07 : 0; l.mesh.position.set(s.cx, s.cy - 0.06 - on + 0.02 * Math.sin(this.t * 1.7 + s.x), s.cz); l.mesh.rotation.y += dt * 0.12; }
     // Stjernebrua stiger rute for rute.
-    this.riseBridge = this.open.has("bridge") ? Math.min(12, this.riseBridge + dt * (this.stepped < 0.5 ? 400 : 4.2)) : 0;
-    this.forest.bridge.forEach((t, i) => { const k = Math.max(0, Math.min(1, this.riseBridge - i)), e = k < 1 ? 1 - Math.pow(1 - k, 3) + Math.sin(k * Math.PI) * 0.16 : 1; t.position.y = 0.62 + 0.55 * Math.sin((i / 9) * Math.PI) - (1 - e) * 3.4 + (k >= 1 ? 0.02 * Math.sin(this.t * 1.4 + i * 0.6) : 0); t.visible = k > 0 || this.riseBridge > 0; });
+    this.riseBridge = this.open.has("bridge") ? Math.min(BRIDGE.rows + 2, this.riseBridge + dt * (this.stepped < 0.5 ? 400 : 4.2)) : 0;
+    this.forest.bridge.forEach((t, i) => { const k = Math.max(0, Math.min(1, this.riseBridge - i)), e = k < 1 ? 1 - Math.pow(1 - k, 3) + Math.sin(k * Math.PI) * 0.16 : 1; t.position.y = bridgeRow(i).top - (1 - e) * 3.4 + (k >= 1 ? 0.02 * Math.sin(this.t * 1.4 + i * 0.6) : 0); t.visible = k > 0 || this.riseBridge > 0; });
     const door = (g: THREE.Group, open: boolean, y: number, down: number) => { const to = open ? y + down : y; g.position.y += (to - g.position.y) * ease(this.stepped < 0.5 ? 60 : 1.5, dt); g.visible = Math.abs(g.position.y - y) < Math.abs(down) * 0.97; };
-    door(this.forest.doors.root, this.open.has("root"), 2.3, -8.5); door(this.forest.doors.castle, this.open.has("castle"), 8, 6.4);
+    door(this.forest.doors.root, this.open.has("root"), this.forest.doors.rootY, -8.5); door(this.forest.doors.castle, this.open.has("castle"), 8, 6.4);
+    // Stjernesløret løser seg opp når porten åpner seg.
+    for (const g of GATES) { const m = this.forest.veils[g.id], u = (m.material as THREE.ShaderMaterial).uniforms["uShow"]!, to = this.open.has(g.id) ? 0 : 1; u.value += (to - u.value) * ease(this.stepped < 0.5 ? 60 : 2.2, dt); m.visible = u.value > 0.01; }
     (this.forest.lantern.material as THREE.Material).visible = true;
     // Fossen spruter, og blader daler ned.
     const h = this.hero; if (Math.hypot(h.x + 14, h.z + 28) < 34) for (let i = 0; i < 2; i++) if (Math.random() < dt * 34) this.fx.add({ x: -14 + (Math.random() - 0.5) * 3.8, y: 1.5, z: -30.6 + Math.random() * 0.9, vx: (Math.random() - 0.5) * 1.6, vy: 1 + Math.random() * 1.7, vz: 0.6 + Math.random(), size: 0.8, life: 1.1, color: 0xf2feff, gravity: 1.6, grow: 1.1 });
@@ -599,16 +609,18 @@ export class Adventure {
       const v = a.view; if (!v || !a.data) continue;
       const king = a.c.temper === "king", d = Math.hypot(h.x - a.c.x, h.z - a.c.z); if (d > this.gap(a) + 1.5 || d > near || Math.abs(h.y - a.c.y) > 2.4) continue; near = d;
       best = v.state === "locked"
-        ? { id: "", label: king ? "Soppkongen sover" : "Den sover ennå", locked: true, note: king ? `Han våkner når du har ${this.view.to} Elo. Du har ${this.view.elo}.` : "Slå de som er våkne først, så våkner den." }
+        ? { id: "", label: king ? "Soppkongen sover" : "Den sover ennå", locked: true, note: king ? this.kingNote() : "Slå de som er våkne først, så våkner den." }
         : { id: v.id, label: v.kind === "puzzle" ? (v.state === "done" ? "Øv på gåten" : "Løs gåten") : v.state === "done" ? `Omkamp mot ${v.name}` : v.boss ? "Utfordre Soppkongen" : `Spill mot ${v.name}` };
     }
     if (!best) {
       if (!this.run && !this.port.finds().gold.has("lights") && !this.earned.has("lights") && Math.hypot(h.x - LANTERN.x, h.z - LANTERN.z) < 2) best = { id: "lantern", label: "Tenn lykta", note: `Rekk alle lysene på ${LANTERN.seconds} sekunder` };
       else if (Math.max(Math.abs(h.x - BOARD.x), Math.abs(h.z - BOARD.z)) < 6.6 && Math.abs(h.y - BOARD.y) < 1.6) best = { id: "board", label: "Prøv Springerbrettet", note: "Hopp som en springer og finn gaffelen" };
-      else for (const g of GATES) if (!this.open.has(g.id) && Math.hypot(h.x - g.x, h.z - g.z) < 6) { const left = g.stars - this.stars(); best = { id: "", label: g.name, locked: true, note: `Åpner seg med ${g.stars} ★ – du mangler ${left}` }; }
+      else for (const g of GATES) if (!this.open.has(g.id) && (Math.hypot(h.x - g.x, h.z - g.z) < 6 || (this.fence?.gate === g.id && this.t < this.fence.until))) { const left = g.stars - this.stars(); best = { id: "", label: g.name, locked: true, note: `Åpner seg med ${g.stars} ★ – du mangler ${left}. Stjerner vinner du ved brettet.` }; break; }
     }
     this.set({ prompt: best });
   }
+  /** Hva som vekker Soppkongen: alle på stien slått – da står Elo-tallet på taket. */
+  private kingNote() { const left = this.view.starsTotal - 1 - this.view.stars; return left > 0 ? `Han våkner når alle i skogen er slått – ${left} igjen – eller når du har ${this.view.to} Elo.` : `Han våkner når du har ${this.view.to} Elo. Du har ${this.view.elo}.`; }
   private tapped(taps: { x: number; y: number }[]): boolean {
     if (!taps.length) return false; const r = this.host.getBoundingClientRect(), t = taps[0]!, x = ((t.x - r.left) / r.width) * 2 - 1, y = -((t.y - r.top) / r.height) * 2 + 1;
     if (this.board) { this.tapBoard(x, y); return false; }
@@ -748,7 +760,7 @@ export class Adventure {
     ];
     if (gate) steps.push(
       { secs: 0.3, during: (k) => { this.post.fade = k; } },
-      { secs: 4.4, start: () => { this.camMix = 1; this.setOpen(after); this.riseBridge = 0; if (gate.id !== "bridge") sfx.rumble(); this.set({ banner: { kind: "gate", title: `${gate.name} er åpen!`, sub: `${gate.stars} stjerner samlet` } }); }, cam: (k) => gate.id === "bridge" ? { px: 9 - k * 2, py: 5.5, pz: 15 - k * 3, lx: 0, ly: 0, lz: 5 - k * 4 } : { px: gate.x - 3 + k * 2, py: (gate.id === "root" ? 5.5 : 12) + k, pz: gate.z + 12 - k * 2, lx: gate.x, ly: gate.id === "root" ? 4 : 11, lz: gate.z - 2 }, during: (k) => { this.camMix = 1; this.post.fade = Math.max(0, 1 - k * 9); const n = Math.floor(this.riseBridge); if (gate.id === "bridge" && n !== this.tileHeard && n > 0 && n <= 10) { this.tileHeard = n; sfx.tile(n - 1); const z = 10.6 - (n - 1) * 1.5; this.fx.burst(10, 0, 0.2, z, 2.6, { kind: 0, color: 0xe6fdff, size: 0.4, gravity: 8 }); } }, end: () => this.set({ banner: null }) },
+      { secs: 4.4, start: () => { this.camMix = 1; this.setOpen(after); this.riseBridge = 0; if (gate.id !== "bridge") sfx.rumble(); this.set({ banner: { kind: "gate", title: `${gate.name} er åpen!`, sub: `${gate.stars} stjerner samlet` } }); }, cam: (k) => gate.id === "bridge" ? { px: 9 - k * 2, py: 5.5, pz: 16 - k * 3, lx: 0, ly: 0.4, lz: 5 - k * 4 } : { px: gate.x - 3 + k * 2, py: (gate.id === "root" ? 9 : 12) + k, pz: gate.z + 12 - k * 2, lx: gate.x, ly: gate.id === "root" ? 8.2 : 11, lz: gate.z - 2 }, during: (k) => { this.camMix = 1; this.post.fade = Math.max(0, 1 - k * 9); const n = Math.floor(this.riseBridge); if (gate.id === "bridge" && n !== this.tileHeard && n > 0 && n <= BRIDGE.rows) { this.tileHeard = n; sfx.tile(n - 1); this.fx.burst(10, BRIDGE.x, 0.2, bridgeRow(n - 1).z, 2.6, { kind: 0, color: 0xe6fdff, size: 0.4, gravity: 8 }); } }, end: () => this.set({ banner: null }) },
       { secs: 0.25, during: (k) => { this.post.fade = k; }, end: () => { this.camMix = 0; } }, { secs: 0.35, during: (k) => { this.post.fade = 1 - k; }, end: () => { this.post.fade = 0; } });
     steps.push({ secs: 0.02, start: () => { this.holding = false; this.setOpen(after); } });
     this.play(steps); this.holding = true; this.setOpen(before);

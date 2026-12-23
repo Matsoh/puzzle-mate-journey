@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { TREASURE } from "@/lib/adventure";
-import { BELLS, GAFFELSKOGEN, GOLD, HOMES, MUSHROOMS, openGates } from "../gaffelskogen";
+import { BELLS, BRIDGE, DOORS, GAFFELSKOGEN, GATES, GOLD, HOMES, MUSHROOMS, openGates } from "../gaffelskogen";
 import { stationOf } from "@/lib/adventure";
 import { Ground } from "../ground";
 import { buildForest } from "./forest";
@@ -15,9 +15,15 @@ const triangles = (root: THREE.Object3D) => { let n = 0; root.traverse((o) => { 
 
 describe("the forest is built from the level's numbers", () => {
   const forest = buildForest(ground, 1), land = terrain(ground);
-  it("has every mushroom one can stand on, ten bridge rows and a board", () => {
+  it("has every mushroom one can stand on, a bridge row for every row of the level and a board", () => {
     expect([...forest.caps.keys()].sort()).toEqual(MUSHROOMS.map((m) => m.id).sort());
-    expect(forest.bridge).toHaveLength(10); expect(forest.lilies).toHaveLength(2);
+    expect(forest.bridge).toHaveLength(BRIDGE.rows); expect(forest.lilies).toHaveLength(2);
+  });
+  it("draws each door where the level blocks, and a star veil for every gate", () => {
+    expect(forest.doors.root.position.x).toBe(DOORS.root.x); expect(forest.doors.root.position.z).toBe(DOORS.root.z); expect(forest.doors.castle.position.z).toBe(DOORS.castle.z);
+    expect(Math.abs(forest.doors.rootY - ground.terrain(DOORS.root.x, DOORS.root.z))).toBeLessThan(0.6);
+    expect(Object.keys(forest.veils).sort()).toEqual(GATES.map((g) => g.id).sort());
+    for (const g of GATES) { const m = forest.veils[g.id].material as THREE.ShaderMaterial; expect(m.depthWrite).toBe(false); expect(m.blendSrcAlpha).toBe(THREE.ZeroFactor); expect(m.blendDstAlpha).toBe(THREE.OneFactor); }
   });
   it("contains no broken shapes", () => {
     for (const root of [forest.root, land]) root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; const p = m.geometry.attributes["position"]!.array; let ok = true; for (let i = 0; i < p.length; i++) if (!Number.isFinite(p[i])) { ok = false; break; } expect(ok, m.uuid).toBe(true); });

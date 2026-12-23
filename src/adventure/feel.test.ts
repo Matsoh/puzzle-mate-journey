@@ -157,3 +157,34 @@ describe("kameraet", () => {
     expect(high - low).toBeLessThan(0.75);
   });
 });
+
+describe("bratte skrenter", () => {
+  /** En bakke som stiger nordover (mot −z) med fast helning fra z = 0. */
+  const hill = (tan: number) => new Ground(flat({ height: (_x, z) => Math.max(0, -z) * tan }));
+  it("går fint opp en slak bakke, også hoppende", () => {
+    for (const jump of [false, true]) { const g = hill(0.6), h = newHero(0, 0, 3); run(h, g, 4, () => ({ z: -1, jump: jump && h.grounded, hold: true })); expect(h.y).toBeGreaterThan(8); }
+  });
+  it("kommer ikke opp en skrent som er for bratt til å stå i – verken løpende, hoppende eller med Glimt", () => {
+    for (const tan of [1.4, 2, 4, 8]) for (const mode of [0, 1, 2]) {
+      const g = hill(tan), h = newHero(0, 0, 3);
+      const { top } = run(h, g, 8, () => ({ z: -1, jump: mode > 0 && h.grounded, hold: true, glim: mode === 2 && !h.grounded && h.vy < -3, boost: 1.08 }));
+      // Høyere enn det beste hoppet hans kommer han aldri, og han blir ikke stående der oppe.
+      expect(top, `helning ${tan}, måte ${mode}`).toBeLessThan(5.2); expect(h.y, `helning ${tan}, måte ${mode}`).toBeLessThan(3.2);
+    }
+  });
+  it("sklir ned og får ikke satset mens han står i skrenten", () => {
+    const g = hill(2), h = newHero(0, 4, -2);
+    const { ev } = run(h, g, 0.25, () => ({ jump: true, hold: true }));
+    expect(ev.some((e) => e.type === "jump")).toBe(false); expect(h.y).toBeLessThan(2);
+    run(h, g, 1.5); expect(h.y).toBeCloseTo(0, 1); expect(h.slip).toBe(false);
+  });
+  it("blir aldri skjøvet inn i fjellet av det som henger over hodet", () => {
+    // En helle 3 meter over bakken, helt inntil en loddrett vegg. Han hopper under den, fra alle kanter.
+    const g = new Ground(flat({ height: (x) => (x < -2 ? 9 : 0), solids: [{ id: "roof", shape: "box", x: 0, z: 0, w: 5, d: 6, top: 4.5, h: 1.5 }] }));
+    for (const [x, z] of [[-1.4, 0], [0, 0], [1.5, 2], [-1.5, -2.5]] as const) {
+      const h = newHero(x, 0, z);
+      const { top } = run(h, g, 3, (t) => ({ x: -Math.sin(t * 3), z: Math.cos(t * 2), jump: h.grounded, hold: true, boost: 1.08 }));
+      expect(top, `${x},${z}`).toBeLessThan(4.6); expect(h.y).toBeLessThan(4.6); expect(h.x).toBeGreaterThan(-2.2);
+    }
+  });
+});

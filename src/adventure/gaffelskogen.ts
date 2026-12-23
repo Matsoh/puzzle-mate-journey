@@ -4,7 +4,7 @@
 // Skogen er delt i fire områder som ligger høyere og høyere, med Soppkongens ruin øverst – synlig fra start:
 //   1 Lysningen  →(stjernebrua, 2 ★)→  2 Soppskogen  →(rotporten, 5 ★)→  3 Høydene  →(borgporten, 8 ★)→  4 Ruinen
 // Stjernene vinner han bare ved brettet, så det er sjakken som åpner verden.
-import type { LevelShape, Solid } from "./ground";
+import type { Fence, LevelShape, Solid } from "./ground";
 
 const S = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -22,6 +22,12 @@ export const STAIRS = { half: 3.4, from: -48.5, to: -60.5 };
 export const ARENA = { x: 0, z: -69, r: 9 };
 export const BOARD = { x: -27, z: -11, size: 6, tile: 1.7, y: 2.9 };
 export const FALL = { x: -14, half: 2 };
+/** Portene står der veien går gjennom fjellet: rotporten i kløfta i klippen, borgporten i trappehuset foran muren. */
+export const DOORS = { root: { x: RAMP.x, z: -33.3 }, castle: { x: 0, z: -50.5 } } as const;
+/** Trappehuset: en mur fra hvert tårn og inn i bergveggen, så porten er den eneste veien opp trappa. */
+export const WINGS = { x: 5.6, thick: 1.2, from: -51.4, to: -57.6, top: 14.6 } as const;
+/** Stjernebrua: sjakkruter fra bredd til bredd. Den lander plant på begge sider, så man går rett ut på den. */
+export const BRIDGE = { x: 0, from: 12.1, step: 1.5, rows: 11, width: 4.2 } as const;
 
 const rough = (x: number, z: number) => 0.34 * Math.sin(x * 0.15 + 0.8) * Math.cos(z * 0.12) + 0.2 * Math.sin(x * 0.33 - z * 0.27) + 0.09 * Math.sin(x * 0.71 + z * 0.63);
 
@@ -73,6 +79,11 @@ export function height(x: number, z: number): number {
   return h + rim * (9 + 2 * rough(x * 1.7, z * 1.3));
 }
 
+export function bridgeRow(i: number): { z: number; top: number } {
+  const t = i / (BRIDGE.rows - 1), north = height(BRIDGE.x, BRIDGE.from + 0.7) - 0.04, south = height(BRIDGE.x, BRIDGE.from - (BRIDGE.rows - 1) * BRIDGE.step - 0.7) - 0.04;
+  return { z: BRIDGE.from - i * BRIDGE.step, top: mix(north, south, t) + 0.5 * Math.sin(t * Math.PI) };
+}
+
 export type Mushroom = { id: string; x: number; z: number; /** hatten */ r: number; top: number; stem: number; color: "red" | "blue" | "violet" | "gold"; bounce?: number; gate?: string };
 /** Sopper man kan hoppe på. De med `bounce` slynger ham til værs. */
 export const MUSHROOMS: Mushroom[] = [
@@ -121,11 +132,22 @@ export const TABLES: { x: number; z: number }[] = [{ x: -11, z: 17.5 }, { x: 19.
 export type Gate = { id: "bridge" | "root" | "castle"; stars: number; x: number; z: number; name: string };
 /** Hvert område åpner seg når han har nok sjakkstjerner. */
 export const GATES: Gate[] = [
-  { id: "bridge", stars: 2, x: 0, z: 11.5, name: "Stjernebrua" },
-  { id: "root", stars: 5, x: 25, z: -19.5, name: "Rotporten" },
+  { id: "bridge", stars: 2, x: 0, z: 13, name: "Stjernebrua" },
+  { id: "root", stars: 5, x: DOORS.root.x, z: DOORS.root.z + 1.5, name: "Rotporten" },
   { id: "castle", stars: 8, x: 0, z: -49.5, name: "Borgporten" },
 ];
 export const openGates = (stars: number): Set<string> => new Set(GATES.filter((g) => stars >= g.stars).map((g) => g.id));
+
+// Stjernesløret. Portene er dørene man ser; disse linjene er det som faktisk stenger – tvers over hele verden,
+// uten høyde og uten hull. Sjakkstjernene er eneste nøkkel: ingen kommer rundt en stolpe, over fjellet eller gjennom lufta.
+/** Sørbredden av elva. Elva selv, øya og vannliljene er fri. */
+export const bankZ = (x: number) => riverZ(x) - riverHalf(x) - 1.6;
+/** Øverst i klippeveggen (i kløfta: rett bak rotporten). Alkoven bak fossen er fri. */
+export const ledgeZ = (x: number) => { const z = cliffZ(x) - 0.6; return Math.abs(x - DOORS.root.x) < 4.6 ? Math.min(z, DOORS.root.z - 0.2) : z; };
+/** Øverst i muren rundt ruinen (i trappehuset: rett bak borgporten). */
+export const keepZ = (x: number) => (Math.abs(x) < WINGS.x ? DOORS.castle.z - 0.2 : wallZ(x) - 0.6);
+export const FENCE_LINES: Record<Gate["id"], (x: number) => number> = { bridge: bankZ, root: ledgeZ, castle: keepZ };
+export const FENCES: Fence[] = GATES.map((g) => ({ gate: g.id, behind: (x: number, z: number) => z < FENCE_LINES[g.id](x) }));
 
 export type Area = { id: "clearing" | "mushrooms" | "heights" | "ruin"; name: string; gate: Gate["id"] | null; arrive: [number, number, number]; };
 export const AREAS: Area[] = [
@@ -194,13 +216,15 @@ function solids(): Solid[] {
   STUMPS.forEach((s, i) => out.push({ id: `stump${i}`, shape: "disc", x: s.x, z: s.z, r: s.r, top: s.top, h: 5 }));
   TABLES.forEach((t, i) => out.push({ id: `table${i}`, shape: "disc", x: t.x, z: t.z, r: 0.8, top: height(t.x, t.z) + 0.8, h: 1.2 }));
   // Stjernebrua: sjakkruter som stiger opp av elva.
-  for (let i = 0; i < 10; i++) out.push({ id: `bridge${i}`, shape: "box", x: 0, z: 10.6 - i * 1.5, w: 4.2, d: 1.54, top: 0.62 + 0.55 * Math.sin((i / 9) * Math.PI), h: 0.5, gate: "bridge" });
+  for (let i = 0; i < BRIDGE.rows; i++) { const r = bridgeRow(i); out.push({ id: `bridge${i}`, shape: "box", x: BRIDGE.x, z: r.z, w: BRIDGE.width, d: BRIDGE.step + 0.04, top: r.top, h: 0.5, gate: "bridge" }); }
   // Porter som sperrer til de åpner seg.
-  out.push({ id: "root-door", shape: "box", x: RAMP.x, z: -20.5, w: 7.4, d: 1.1, top: 9, h: 9, until: "root", tall: true });
-  out.push({ id: "castle-door", shape: "box", x: 0, z: -50.5, w: 7.6, d: 0.9, top: 14.5, h: 9, until: "castle", tall: true });
+  const rootTop = height(DOORS.root.x, DOORS.root.z) + 6.8;
+  out.push({ id: "root-door", shape: "box", x: DOORS.root.x, z: DOORS.root.z, w: 7.4, d: 1.1, top: rootTop, h: 9, until: "root", tall: true });
+  out.push({ id: "castle-door", shape: "box", x: DOORS.castle.x, z: DOORS.castle.z, w: 7.6, d: 0.9, top: 14.5, h: 9, until: "castle", tall: true });
   for (const s of [-1, 1]) {
-    out.push({ id: `tower${s}`, shape: "disc", x: s * 4.9, z: -50.5, r: 1.45, top: 16.5, h: 12, tall: true });
-    out.push({ id: `rootpost${s}`, shape: "disc", x: RAMP.x + s * 4.3, z: -20.5, r: 1.2, top: 9, h: 9, tall: true });
+    out.push({ id: `tower${s}`, shape: "disc", x: s * 4.9, z: DOORS.castle.z, r: 1.45, top: 16.5, h: 12, tall: true });
+    out.push({ id: `wing${s}`, shape: "box", x: s * WINGS.x, z: (WINGS.from + WINGS.to) / 2, w: WINGS.thick, d: WINGS.from - WINGS.to, top: WINGS.top, h: 8, tall: true });
+    out.push({ id: `rootpost${s}`, shape: "disc", x: DOORS.root.x + s * 4.3, z: DOORS.root.z, r: 1.2, top: rootTop, h: 9, tall: true });
   }
   // Steinhella fossen renner over (taket i alkoven).
   out.push({ id: "fall-roof", shape: "box", x: FALL.x, z: -35.1, w: 6.4, d: 6, top: LEVELS.cliff - 0.35, h: 1.5 });
@@ -222,4 +246,5 @@ export const GAFFELSKOGEN: LevelShape = {
     { level: POOL.level, inside: (x, z) => Math.hypot(x - POOL.x, z - POOL.z) < POOL.r + 0.4 },
   ],
   solids: solids(),
+  fences: FENCES,
 };

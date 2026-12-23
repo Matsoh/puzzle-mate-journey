@@ -5,6 +5,8 @@
 //  · Elo går bare oppover. Hver 100. mynt han vinner i sjakk (partier og oppgaver) er +5 Elo.
 //  · Tallet stopper ved verdens tak til minisjefen er slått. Sjefene spiller på fast styrke, så
 //    2000 betyr at han faktisk har slått en motstander på 2000.
+//  · Verdenen holder alltid selv til taket: førstepremiene på stien er nok mynter til å nå det, og har
+//    han slått alle på stien, står tallet på taket og sjefen våkner – han kan aldri bli stående fast.
 //  · Vanlige monstre blir aldri mye sterkere enn han selv er akkurat nå (den skjulte spillestyrken
 //    i Progress.rating), så partiene er til å vinne. Det er sjefene som er prøven.
 //  · Hvert monster og hver gåte gir en stor myntpremie første gang. Omkamper gir litt, med dagstak.
@@ -80,18 +82,18 @@ export const WORLDS: WorldDef[] = [
   {
     n: 1, name: "Gaffelskogen", from: 1500, to: 1580, motto: "Sjekk alle slag.", lesson: "Gafler, bindinger og brikker som står i slag", scene: "forest",
     stations: [
-      M("w1:nubb", "mushnub", "Nubb", "Soppunge", 1250, 90, "Glemmer brikkene sine", "Åh, hei! Jeg flyttet nettopp noe. Husker ikke hva. Skal vi spille?", "Oi. Den brikken sto visst helt alene.", "Nubb leaves pieces hanging. Before every move: what can I take for free?"),
-      M("w1:slimo", "blob", "Slimo", "Skogklump", 1300, 100, "Tar alt den ser", "Bønder! Jeg spiser bønder. Alle sammen. Har du noen?", "Blubb. Jeg ble visst for grådig.", "Slimo grabs every pawn. Let it – and check what its capture leaves undefended."),
-      P("w1:gaffel", "Vims og gaffelgåten", 1600, 70, ["fork"], "Fem oppgaver om gafler", "Én brikke, to mål. Finner du trekket som truer begge på en gang?", "A fork attacks two things at once. Look for checks and loose pieces first."),
-      M("w1:hoppsan", "bunny", "Hoppsan", "Springerhare", 1340, 110, "Hopper inn med springerne", "Hopp, hopp – gaffel! Springerne mine lander alltid midt i mellom.", "Jeg hoppet rett i fella di.", "Watch the knight jumps. Before you move, ask: can a knight fork me next turn?"),
-      M("w1:pigg", "spiky", "Pigg", "Tornebusk", 1380, 120, "Angriper før den er ferdig utviklet", "Jeg angriper med en gang. Utvikling er for pyser!", "Au. Kanskje jeg skulle fått ut brikkene først.", "Pigg attacks too early. Develop, castle, then punish – count attackers and defenders."),
-      P("w1:binding", "Vims og bindingsgåten", 1650, 70, ["pin"], "Fem oppgaver om bindinger", "En brikke som ikke kan flytte seg, er en brikke som ikke kan forsvare. Ser du bindingen?", "A pinned piece is a bad defender. Pile up on it – or win what it was guarding."),
-      M("w1:kvekk", "frog", "Kvekk", "Gullfrosk", 1420, 130, "Bytter gjerne av alt", "Kvekk! Jeg bytter brikker til det er tomt. Så vinner den med flest bønder.", "Kvekk… du hadde flest igjen.", "Kvekk trades everything. Only trade when you are ahead – then every exchange helps you."),
-      M("w1:storsopp", "mushbig", "Storsopp", "Gammelsopp", 1450, 140, "Forsvarer seg tålmodig og venter på en feil", "Jeg har stått her i hundre år. Jeg venter gjerne på at du gjør en feil.", "Hundre år, og så kom du.", "Storsopp waits for mistakes. Do a blunder check on every move: checks, captures, threats."),
-      P("w1:matt", "Vims og mattgåten", 1700, 70, ["mateIn2"], "Fem oppgaver med matt i to", "To trekk. Ikke ett, ikke tre. Kongen skal ikke slippe unna.", "Mate in two: find the forcing move first. Checks before everything else."),
-      M("w1:pipp", "birb", "Pipp", "Blåfugl", 1480, 150, "Ser etter dobbeltangrep hele tiden", "Pip! Jeg ser to trekk frem. Minst. Tror jeg.", "Pip. Du så tre.", "Pipp plays for double attacks. Keep your pieces protected and it runs out of targets."),
-      M("w1:gorm", "orc", "Grønn-Gorm", "Skoggoblin", 1510, 160, "Slår hardt og ofrer gjerne", "GORM OFRER! Gorm tenker etterpå!", "Gorm burde tenkt først.", "Gorm sacrifices for attack. Stay calm: take the piece, defend, and you are simply winning."),
-      P("w1:skog", "Vims og skogens store gåte", 1800, 90, ["fork", "pin", "mateIn2", "skewer", "discoveredAttack"], "Fem blandede oppgaver – alt skogen har lært deg", "Nå vet du ikke hva du leter etter. Akkurat som i et ekte parti.", "Mixed bag, like a real game. Checks, captures, threats – in that order."),
+      M("w1:nubb", "mushnub", "Nubb", "Soppunge", 1250, 100, "Glemmer brikkene sine", "Åh, hei! Jeg flyttet nettopp noe. Husker ikke hva. Skal vi spille?", "Oi. Den brikken sto visst helt alene.", "Nubb leaves pieces hanging. Before every move: what can I take for free?"),
+      M("w1:slimo", "blob", "Slimo", "Skogklump", 1300, 110, "Tar alt den ser", "Bønder! Jeg spiser bønder. Alle sammen. Har du noen?", "Blubb. Jeg ble visst for grådig.", "Slimo grabs every pawn. Let it – and check what its capture leaves undefended."),
+      P("w1:gaffel", "Vims og gaffelgåten", 1600, 100, ["fork"], "Fem oppgaver om gafler", "Én brikke, to mål. Finner du trekket som truer begge på en gang?", "A fork attacks two things at once. Look for checks and loose pieces first."),
+      M("w1:hoppsan", "bunny", "Hoppsan", "Springerhare", 1340, 120, "Hopper inn med springerne", "Hopp, hopp – gaffel! Springerne mine lander alltid midt i mellom.", "Jeg hoppet rett i fella di.", "Watch the knight jumps. Before you move, ask: can a knight fork me next turn?"),
+      M("w1:pigg", "spiky", "Pigg", "Tornebusk", 1380, 140, "Angriper før den er ferdig utviklet", "Jeg angriper med en gang. Utvikling er for pyser!", "Au. Kanskje jeg skulle fått ut brikkene først.", "Pigg attacks too early. Develop, castle, then punish – count attackers and defenders."),
+      P("w1:binding", "Vims og bindingsgåten", 1650, 100, ["pin"], "Fem oppgaver om bindinger", "En brikke som ikke kan flytte seg, er en brikke som ikke kan forsvare. Ser du bindingen?", "A pinned piece is a bad defender. Pile up on it – or win what it was guarding."),
+      M("w1:kvekk", "frog", "Kvekk", "Gullfrosk", 1420, 150, "Bytter gjerne av alt", "Kvekk! Jeg bytter brikker til det er tomt. Så vinner den med flest bønder.", "Kvekk… du hadde flest igjen.", "Kvekk trades everything. Only trade when you are ahead – then every exchange helps you."),
+      M("w1:storsopp", "mushbig", "Storsopp", "Gammelsopp", 1450, 160, "Forsvarer seg tålmodig og venter på en feil", "Jeg har stått her i hundre år. Jeg venter gjerne på at du gjør en feil.", "Hundre år, og så kom du.", "Storsopp waits for mistakes. Do a blunder check on every move: checks, captures, threats."),
+      P("w1:matt", "Vims og mattgåten", 1700, 110, ["mateIn2"], "Fem oppgaver med matt i to", "To trekk. Ikke ett, ikke tre. Kongen skal ikke slippe unna.", "Mate in two: find the forcing move first. Checks before everything else."),
+      M("w1:pipp", "birb", "Pipp", "Blåfugl", 1480, 180, "Ser etter dobbeltangrep hele tiden", "Pip! Jeg ser to trekk frem. Minst. Tror jeg.", "Pip. Du så tre.", "Pipp plays for double attacks. Keep your pieces protected and it runs out of targets."),
+      M("w1:gorm", "orc", "Grønn-Gorm", "Skoggoblin", 1510, 200, "Slår hardt og ofrer gjerne", "GORM OFRER! Gorm tenker etterpå!", "Gorm burde tenkt først.", "Gorm sacrifices for attack. Stay calm: take the piece, defend, and you are simply winning."),
+      P("w1:skog", "Vims og skogens store gåte", 1800, 130, ["fork", "pin", "mateIn2", "skewer", "discoveredAttack"], "Fem blandede oppgaver – alt skogen har lært deg", "Nå vet du ikke hva du leter etter. Akkurat som i et ekte parti.", "Mixed bag, like a real game. Checks, captures, threats – in that order."),
     ],
     boss: B("w1:boss", "mushking", "Soppkongen", "Minisjef i Gaffelskogen", 1540, 300, "Spiller solid og straffer hver brikke som henger", "Så det er du som har slått hele skogen min. Da får du prøve deg mot kongen.", "Skogen er din. Brua til Bindingselva er åpen.", "The Mushroom King punishes loose pieces. Play slow and safe: every piece protected, every move checked."),
   },
@@ -173,13 +175,20 @@ export const finished = (a: AdventureState): boolean => a.world > WORLDS.length;
 /** Where the Elo number stops in a world. In the last world it stops just short: 2000 is for beating Kong Magnus. */
 export const ceilingOf = (w: WorldDef): number => (w.n === WORLDS.length ? w.to - ELO_PER_STEP : w.to);
 
+/** Coins it takes to lift the Elo number from the world's floor to its ceiling. */
+export const coinsToCeiling = (w: WorldDef): number => ((ceilingOf(w) - w.from) / ELO_PER_STEP) * COINS_PER_STEP;
+/** Everyone along the path of the world he is in is beaten: only the boss is left. */
+export const pathCleared = (a: AdventureState): boolean => { const w = worldOf(a); return !!w && w.stations.length > 0 && w.stations.every((s) => a.cleared[s.id]); };
+
 /** The Elo number he sees. Only ever goes up. */
 export function eloOf(a: AdventureState): number {
   const w = worldOf(a);
   if (!w) return ADVENTURE_GOAL;
+  // A cleared path is always enough: the number stands at the ceiling whatever the purses added up to.
+  if (pathCleared(a)) return ceilingOf(w);
   return Math.min(ceilingOf(w), w.from + ELO_PER_STEP * Math.floor(a.coins / COINS_PER_STEP));
 }
-/** The world's boss wakes when the Elo number has reached the ceiling. */
+/** The world's boss wakes when the Elo number has reached the ceiling – by coins, or by beating everyone on the path. */
 export const bossAwake = (a: AdventureState): boolean => { const w = worldOf(a); return !!w && eloOf(a) >= ceilingOf(w); };
 /** Coins until the next +5 (0 while the boss holds the number back). */
 export const coinsToNext = (a: AdventureState): number => (finished(a) || bossAwake(a) ? 0 : COINS_PER_STEP - (a.coins % COINS_PER_STEP));
@@ -199,7 +208,7 @@ for (const w of WORLDS) {
 export function stationOf(id: string) { return ALL.get(id); }
 
 export type StationState = "locked" | "open" | "done";
-/** Stations open a few at a time in the order of the path; the boss opens when the Elo number is at the ceiling. */
+/** Stations open a few at a time in the order of the path; the boss opens when the Elo number is at the ceiling (a cleared path puts it there). */
 export function stationState(a: AdventureState, id: string): StationState {
   const s = ALL.get(id);
   if (!s) return "locked";
@@ -343,7 +352,7 @@ export function adventureView(p: { adventure?: AdventureState | undefined }, str
   const next = finished(a) ? "Du har slått Kong Magnus. Du er en 2000-spiller!"
     : !w.scene ? `${w.name} åpner snart. Samle mynter i mellomtiden.`
     : awake ? `${w.boss.name} har våknet! Slå minisjefen for å komme videre.`
-    : open ? `Neste: ${open.name}` : `Spill omkamper og løs dagens oppgaver til du har ${ceilingOf(w)} Elo – da våkner ${w.boss.name}.`;
+    : open ? `Neste: ${open.name}` : `Samle mynter ved brettet til du har ${ceilingOf(w)} Elo – da våkner ${w.boss.name}.`;
   return {
     world: Math.min(a.world, WORLDS.length), name: w.name, motto: w.motto, elo, goal: ADVENTURE_GOAL, from: w.from, to: w.to, toNext: coinsToNext(a), bossAwake: awake && !finished(a),
     bossName: w.boss.name, stars: starsIn(w), starsTotal: w.stations.length + 1, next,

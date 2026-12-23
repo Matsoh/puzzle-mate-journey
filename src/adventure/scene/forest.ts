@@ -2,9 +2,9 @@
 // springerbrettet og Soppkongens ruin. Formene bygges i kode fra tallene i ../gaffelskogen.ts.
 import * as THREE from "three";
 import type { Ground } from "../ground";
-import { ARENA, BOARD, FALL, LANTERN, LEVELS, MUSHROOMS, PATH, POND, POOL, RAMP, ROCKS, SEA, STAIRS, STUMPS, TABLES, TREES, cliffZ, pathDistance, riverHalf, riverZ, wallZ, type Mushroom } from "../gaffelskogen";
+import { ARENA, BOARD, BRIDGE, DOORS, FALL, FENCE_LINES, GATES, LANTERN, LEVELS, MUSHROOMS, PATH, POND, POOL, RAMP, ROCKS, SEA, STAIRS, STUMPS, TABLES, TREES, WINGS, bridgeRow, cliffZ, pathDistance, riverHalf, riverZ, wallZ, type Gate, type Mushroom } from "../gaffelskogen";
 import { SIZE } from "../forkboard";
-import { NOISE, at, branch, instanced, knightGeometry, lump, merge, mixed, paint, pieceGeometry, rng, scatter, shade, slab, split, tint, type Rng, type Tint } from "./kit";
+import { NOISE, at, branch, instanced, knightGeometry, lump, merge, mixed, paint, pieceGeometry, rng, scatter, shade, shared, slab, split, tint, type Rng, type Tint } from "./kit";
 import { grows } from "./land";
 
 const V = (list: [number, number][]) => list.map(([x, y]) => new THREE.Vector2(x, y));
@@ -63,7 +63,10 @@ export type Forest = {
   root: THREE.Group;
   caps: Map<string, Cap>;
   bridge: THREE.Mesh[];
-  doors: { root: THREE.Group; castle: THREE.Group };
+  /** `rootY` er høyden rotporten står i når den er stengt. */
+  doors: { root: THREE.Group; castle: THREE.Group; rootY: number };
+  /** Stjernesløret foran hver stengt port (se `veil`). */
+  veils: Record<Gate["id"], THREE.Mesh>;
   lilies: { id: string; mesh: THREE.Mesh }[];
   tiles: THREE.InstancedMesh;
   /** Lyktene som lyser (for glød og møll). */
@@ -385,25 +388,25 @@ function props(root: THREE.Group, g: Ground): THREE.Vector3[] {
   return lamps;
 }
 
-function bridge(root: THREE.Group): THREE.Mesh[] {
+function bridge(root: THREE.Group, g: Ground): THREE.Mesh[] {
   const m = paint({}, { glow: true, rim: 0.4 });
   const row = (flip: boolean) => merge([...[0, 1, 2].map((k) => tint(slab(1.34, 0.42, 1.44, 0.09).translate(-1.38 + k * 1.38, -0.21, 0), (k + (flip ? 1 : 0)) % 2 ? 0x34557c : 0xf6e7c4, 0)), tint(slab(4.3, 0.3, 1.3, 0.08).translate(0, -0.42, 0), 0x8d8478, 0), ...[-1, 1].map((s) => tint(at(new THREE.BoxGeometry(0.09, 0.1, 1.4), s * 2.12, -0.05, 0), 0xffc34d, 0.8))]);
-  const tiles = Array.from({ length: 10 }, (_, i) => { const t = new THREE.Mesh(row(i % 2 === 0), m); t.position.set(0, 0.62 + 0.55 * Math.sin((i / 9) * Math.PI), 10.6 - i * 1.5); t.castShadow = true; t.receiveShadow = true; root.add(t); return t; });
+  const tiles = Array.from({ length: BRIDGE.rows }, (_, i) => { const t = new THREE.Mesh(row(i % 2 === 0), m), at = bridgeRow(i); t.position.set(BRIDGE.x, at.top, at.z); t.castShadow = true; t.receiveShadow = true; root.add(t); return t; });
   const stone = (p: THREE.Vector3) => mixed(0x9c9282, 0xd4c7a6, 0.5 + 0.5 * Math.sin(p.y * 5));
-  root.add(instanced(pieceGeometry("pawn", stone, 0xffc34d), paint({}, { rim: 0.4 }), [[-2.9, 12], [2.9, 12], [-2.9, -4.4], [2.9, -4.4]].map(([x, z]) => ({ x: x!, y: 0.55, z: z!, s: 1.05 }))));
+  root.add(instanced(pieceGeometry("pawn", stone, 0xffc34d), paint({}, { rim: 0.4 }), [[-2.9, BRIDGE.from + 1.3], [2.9, BRIDGE.from + 1.3], [-2.9, bridgeRow(BRIDGE.rows - 1).z - 1.6], [2.9, bridgeRow(BRIDGE.rows - 1).z - 1.6]].map(([x, z]) => ({ x: x!, y: g.terrain(x!, z!) - 0.06, z: z!, s: 1.05 }))));
   return tiles;
 }
 
 function gates(root: THREE.Group, g: Ground): Forest["doors"] {
   const r = rng(64), rootDoor = new THREE.Group(), castle = new THREE.Group();
   // Rotporten: tykke, flettede røtter med et glødende stjernelås i midten.
-  const parts: THREE.BufferGeometry[] = [], y0 = 2.3, bark = (p: THREE.Vector3) => mixed(0x5b3d2e, 0xa37348, 0.5 + 0.5 * Math.sin(p.x * 5 + p.y * 3));
+  const parts: THREE.BufferGeometry[] = [], y0 = g.terrain(DOORS.root.x, DOORS.root.z) - 0.4, bark = (p: THREE.Vector3) => mixed(0x5b3d2e, 0xa37348, 0.5 + 0.5 * Math.sin(p.x * 5 + p.y * 3));
   for (let i = 0; i < 9; i++) { const x = -3.6 + i * 0.9; parts.push(tint(branch([[x, -1, 0.1, 0.42], [x + Math.sin(i * 2) * 0.7, 1.6, 0.35 * Math.sin(i), 0.36], [x - Math.sin(i * 1.4) * 0.9, 3.4, -0.3 * Math.cos(i), 0.33], [x + r.range(-0.7, 0.7), 5.4 + r() * 0.8, 0.1, 0.16]], 7), bark, 0)); }
   for (let i = 0; i < 4; i++) parts.push(tint(branch([[-4, 0.8 + i * 1.2, 0.35, 0.26], [-1.4, 1.4 + i * 1.1 + Math.sin(i) * 0.5, 0.55, 0.3], [1.6, 0.9 + i * 1.25, 0.5, 0.3], [4, 1.3 + i * 1.1, 0.3, 0.24]], 6), bark, 0));
   parts.push(...star(0.95, 0.24).map((s) => s.translate(0, 2.7, 0.95)));
-  const door = new THREE.Mesh(merge(parts), paint({}, { glow: true })); door.castShadow = true; rootDoor.add(door); rootDoor.position.set(RAMP.x, y0, -20.5); root.add(rootDoor);
+  const door = new THREE.Mesh(merge(parts), paint({}, { glow: true })); door.castShadow = true; rootDoor.add(door); rootDoor.position.set(DOORS.root.x, y0, DOORS.root.z); root.add(rootDoor);
   const posts = merge([-1, 1].flatMap((s) => [tint(branch([[s * 4.6, -1.5, 0, 1.2], [s * 4.4, 2.4, 0.1, 0.95], [s * 3.6, 5.6, 0, 0.75], [s * 1.6, 7.3, 0, 0.6], [0, 7.7, 0, 0.55]], 9), bark), tint(at(lump(r, 1, 0.3), s * 3.4, 6.5, 0.2, 0, 0, 0, [1.7, 1, 1.4]), 0x5fae45)]));
-  const P = new THREE.Mesh(posts, paint({}, { rim: 0.4 })); P.position.set(RAMP.x, y0, -20.5); P.castShadow = true; P.receiveShadow = true; root.add(P);
+  const P = new THREE.Mesh(posts, paint({}, { rim: 0.4 })); P.position.set(DOORS.root.x, y0, DOORS.root.z); P.castShadow = true; P.receiveShadow = true; root.add(P);
 
   // Borgporten: to tårn, bue og et fallgitter.
   const wall = (p: THREE.Vector3) => { const row = Math.floor(p.y / 0.55), k = Math.sin(row * 12.9 + Math.floor((Math.atan2(p.x, p.z) * 4) + row * 0.5) * 78.2) * 0.5 + 0.5; return mixed(0xb3a68e, 0xded0ae, k); };
@@ -412,6 +415,12 @@ function gates(root: THREE.Group, g: Ground): Forest["doors"] {
     t.push(tint(new THREE.CylinderGeometry(1.45, 1.7, 9, 14, 10).translate(s * 4.9, gy + 4, -50.5), wall), tint(new THREE.CylinderGeometry(1.85, 1.5, 0.6, 14).translate(s * 4.9, gy + 8.5, -50.5), 0xe8d9b4));
     for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283; t.push(tint(at(new THREE.BoxGeometry(0.62, 0.75, 0.42), s * 4.9 + Math.sin(a) * 1.6, gy + 9.1, -50.5 + Math.cos(a) * 1.6, 0, a, 0), 0xd4c5a0)); }
     t.push(tint(at(new THREE.ConeGeometry(1.75, 3.1, 14), s * 4.9, gy + 10.9, -50.5), (p) => mixed(0xa4342f, 0xe0604a, (p.y - gy - 9) / 4)), tint(at(new THREE.SphereGeometry(0.2, 10, 8), s * 4.9, gy + 12.6, -50.5), 0xffc34d));
+  }
+  // Trappehuset: en mur fra hvert tårn og inn i bergveggen. Porten er eneste vei opp trappa.
+  for (const s of [-1, 1]) {
+    const len = WINGS.from - WINGS.to, zc = (WINGS.from + WINGS.to) / 2, high = WINGS.top - gy + 1.2, brick = (p: THREE.Vector3) => { const row = Math.floor(p.y / 0.55), k = Math.sin(row * 12.9 + Math.floor(p.z * 1.1 + row * 0.5) * 78.2) * 0.5 + 0.5; return mixed(0xb3a68e, 0xded0ae, k); };
+    t.push(tint(at(new THREE.BoxGeometry(WINGS.thick, high, len, 1, 14, 9), s * WINGS.x, WINGS.top - high / 2, zc), brick), tint(at(new THREE.BoxGeometry(WINGS.thick + 0.36, 0.3, len), s * WINGS.x, WINGS.top + 0.15, zc), 0xe8d9b4));
+    for (let i = 0; i < 5; i++) t.push(tint(at(new THREE.BoxGeometry(WINGS.thick + 0.2, 0.7, 0.62), s * WINGS.x, WINGS.top + 0.65, WINGS.from - 0.6 - (i * (len - 1.4)) / 4), 0xd4c5a0));
   }
   t.push(tint(at(new THREE.BoxGeometry(7.4, 1.5, 1.3), 0, gy + 7.3, -50.5), wall)); for (let i = 0; i < 6; i++) t.push(tint(at(new THREE.BoxGeometry(0.7, 0.7, 1.3), -3.1 + i * 1.24, gy + 8.35, -50.5), 0xd4c5a0));
   const T = new THREE.Mesh(merge(t), masonry()); T.castShadow = true; T.receiveShadow = true; root.add(T);
@@ -422,7 +431,46 @@ function gates(root: THREE.Group, g: Ground): Forest["doors"] {
   const S = new THREE.Mesh(merge(steps), masonry()); S.receiveShadow = true; S.castShadow = true; root.add(S);
   const stone = (p: THREE.Vector3) => mixed(0x9a917f, 0xe0d4b6, 0.35 + 0.4 * Math.sin(p.y * 4) + p.y * 0.08);
   root.add(instanced(knightGeometry(stone, 0xb9ac8f), paint({}, { rim: 0.5 }), [{ x: -5.6, y: g.terrain(-5.6, -46.6), z: -46.6, s: 1.35, ry: 0.35 }, { x: 5.6, y: g.terrain(5.6, -46.6), z: -46.6, s: 1.35, ry: -0.35 }]));
-  return { root: rootDoor, castle };
+  return { root: rootDoor, castle, rootY: y0 };
+}
+
+/**
+ * Stjernesløret: et tynt slør av små stjerner langs en stengt grense. Det synes bare der han står helt inntil det,
+ * så verden ser åpen ut på avstand – men ingen kommer gjennom før sjakkstjernene har åpnet porten.
+ */
+function veil(g: Ground, line: (x: number) => number): THREE.Mesh {
+  const pos: number[] = [], uv: number[] = [], idx: number[] = [], HIGH = 6.5, L = g.level;
+  let along = 0, px = 0, pz = 0;
+  for (let x = L.minX + 1, n = 0; x <= L.maxX - 1 + 1e-6; x += 0.6, n++) {
+    const z = line(x), y = Math.max(g.terrain(x, z), g.waterAt(x, z)) - 0.3;
+    if (n) along += Math.hypot(x - px, z - pz); px = x; pz = z;
+    pos.push(x, y, z, x, y + HIGH, z); uv.push(along, 0, along, 1);
+    if (n) { const k = n * 2; idx.push(k - 2, k - 1, k, k, k - 1, k + 1); }
+  }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx);
+  const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    uniforms: { uTime: shared.uTime, uHero: shared.uHero, uShow: { value: 1 }, uHigh: { value: HIGH } },
+    vertexShader: "varying vec3 vW; varying vec2 vQ; uniform float uHigh; void main(){ vQ=vec2(uv.x,uv.y*uHigh); vW=(modelMatrix*vec4(position,1.)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.); }",
+    fragmentShader: /* glsl */ `
+      varying vec3 vW; varying vec2 vQ; uniform vec3 uHero; uniform float uTime,uShow,uHigh;
+      float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+      float star(vec2 p){ p=abs(p); float d=p.x+p.y; return smoothstep(.5,.0,d)*.5+smoothstep(.07,.0,min(p.x,p.y))*smoothstep(.62,.04,max(p.x,p.y)); }
+      void main(){
+        float near=1.-smoothstep(2.4,7.5,distance(vW,uHero+vec3(0.,1.,0.)));
+        float a=near*uShow; if(a<.004) discard;
+        vec2 q=vec2(vQ.x*1.15,vQ.y*1.15-uTime*.28), id=floor(q), f=fract(q)-.5; float h=hash(id);
+        f+=(vec2(hash(id+7.3),hash(id+3.1))-.5)*.46;
+        float s=star(f*(2.1+h*1.7))*(.5+.5*sin(uTime*2.6+h*40.))*step(.3,h);
+        // Selve sløret: myke lysbånd som bølger sakte, som nordlys.
+        float band=pow(.5+.5*sin(vQ.x*2.1+1.4*sin(vQ.y*.5+uTime*.45)+uTime*.3),3.);
+        float sheet=.055+.2*band;
+        float fade=(1.-smoothstep(.25,1.,vQ.y/uHigh))*smoothstep(0.,.5,vQ.y);
+        gl_FragColor=vec4(mix(vec3(.5,.8,1.),vec3(1.,.87,.5),clamp(s*1.6+band*.3,0.,1.)),(s*1.25+sheet)*fade*a);
+      }`,
+  }));
+  m.frustumCulled = false; m.renderOrder = 5; return m;
 }
 /** Tykk, glødende femkantstjerne som vender mot +z. */
 export function star(size: number, depth: number, color: Tint = 0xffd24a, glow = 1.1): THREE.BufferGeometry[] {
@@ -500,7 +548,8 @@ export function buildForest(g: Ground, detail: number, reduced = false): Forest 
     const mesh = new THREE.Mesh(mushroom(r, { ...m, tall: m.top - g.terrain(m.x, m.z) + 0.4 }), capPaint), group = new THREE.Group();
     mesh.castShadow = true; mesh.receiveShadow = true; group.position.set(m.x, m.top, m.z); group.rotation.y = r() * 6; group.add(mesh); root.add(group); caps.set(m.id, { def: m, group, squash: 0, grow: 1 });
   }
-  const B = bridge(root), doors = gates(root, g), tiles = board(root), king = ruin(root);
+  const B = bridge(root, g), doors = gates(root, g), tiles = board(root), king = ruin(root);
+  const veils = Object.fromEntries(GATES.map((x) => { const m = veil(g, FENCE_LINES[x.id]); root.add(m); return [x.id, m]; })) as Forest["veils"];
   // Øya med en liten palmebusk av bregner, og vannliljene.
   const isle = new THREE.Mesh(merge([tint(at(lump(r, 2, 0.18), 27.5, -1.15, 4.4, 0, 0, 0, [2.85, 1.5, 2.85]), (p) => (p.y > 0 ? mixed(0x7cc04a, 0xa6d957, r()) : mixed(0xe2cf98, 0xa89572, -p.y)))]), paint({}, { rim: 0.4 })); isle.receiveShadow = true; isle.castShadow = true; root.add(isle);
   const pad = () => { const s = new THREE.Shape(); s.moveTo(0, 0); s.absarc(0, 0, 1.35, 0.25, 6.03, false); s.closePath(); const q = new THREE.ExtrudeGeometry(s, { depth: 0.06, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.06, bevelSegments: 1, curveSegments: 22 }); q.rotateX(-Math.PI / 2); return merge([tint(q, (p) => mixed(0x4fb85a, 0xa4e06a, Math.hypot(p.x, p.z) / 1.4), 0), ...Array.from({ length: 7 }, (_, i) => { const e = new THREE.SphereGeometry(0.2, 7, 5); e.scale(0.55, 0.45, 1.4); e.translate(0, 0.02, 0.2); e.rotateX(-0.55); e.rotateY((i / 7) * 6.283); return tint(e.translate(0.75, 0.16, 0.5), 0xffb3d1, 0.25); })]); };
@@ -510,5 +559,5 @@ export function buildForest(g: Ground, detail: number, reduced = false): Forest 
   const shelf = new THREE.Mesh(merge([tint(at(lump(r, 2, 0.22), FALL.x, LEVELS.cliff - 1.15, -35.1, 0, 0, 0, [3.7, 0.95, 3.3]), (p) => mixed(0x8d8478, 0xcabb98, 0.5 + 0.5 * Math.sin(p.x * 3 + p.z * 2)))]), paint({ flatShading: true }, { rim: 0.3 })); shelf.castShadow = true; shelf.receiveShadow = true; root.add(shelf);
   // Lykta som starter lysløypa.
   const lantern = new THREE.Mesh(merge([tint(new THREE.CylinderGeometry(0.55, 0.7, 0.5, 8).translate(0, 0.25, 0), 0xb9ac8f, 0), tint(new THREE.CylinderGeometry(0.16, 0.22, 0.9, 7).translate(0, 0.9, 0), 0x8d8478, 0), tint(at(new THREE.OctahedronGeometry(0.42, 0), 0, 1.75, 0), 0x7df7ff, 1.3), tint(at(new THREE.TorusGeometry(0.58, 0.06, 6, 20), 0, 1.75, 0), 0xffc34d, 0.3)]), paint({}, { glow: true })); lantern.position.set(LANTERN.x, g.terrain(LANTERN.x, LANTERN.z), LANTERN.z); lantern.castShadow = true; root.add(lantern);
-  return { root, caps, bridge: B, doors, lilies, tiles, lamps, lantern, king };
+  return { root, caps, bridge: B, doors, veils, lilies, tiles, lamps, lantern, king };
 }

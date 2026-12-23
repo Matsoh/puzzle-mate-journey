@@ -12,7 +12,8 @@ export const FEEL = {
   coyote: 0.11, buffer: 0.13, chain: 0.24,
   glimLift: 6.4,
   radius: 0.42, height: 1.35,
-  steep: 1.15,
+  /** Brattere enn dette (stigning per meter) kan ingen stå: han sklir ned, kommer seg ikke oppover og får ikke satset. */
+  steep: 1.15, slide: 7.5,
 } as const;
 
 export type HeroState = {
@@ -29,6 +30,8 @@ export type HeroState = {
   /** Sluppet hoppknappen, sprettet på sopp, brukt Glimt-løftet i dette svevet. */
   cut: boolean; bounced: boolean; lifted: boolean;
   air: number; skid: number;
+  /** Står i en skrent som er for bratt (sklir). */
+  slip: boolean;
   /** Siste trygge sted (for når han havner i vannet). */
   safe: { x: number; y: number; z: number }; safeFor: number;
 };
@@ -42,10 +45,10 @@ export type HeroInput = {
   /** Sprettstøvler: litt høyere hopp (1 = vanlig). */
   boost?: number;
 };
-export type HeroEvent = { type: "jump"; n: 1 | 2 | 3 } | { type: "land"; speed: number } | { type: "bounce"; solid: Live } | { type: "lift" } | { type: "splash"; x: number; y: number; z: number } | { type: "skid" };
+export type HeroEvent = { type: "jump"; n: 1 | 2 | 3 } | { type: "land"; speed: number } | { type: "bounce"; solid: Live } | { type: "lift" } | { type: "splash"; x: number; y: number; z: number } | { type: "skid" } | { type: "fence"; gate: string };
 
 export const newHero = (x: number, y: number, z: number, face = Math.PI): HeroState => ({
-  x, y, z, vx: 0, vy: 0, vz: 0, face, grounded: true, on: null, coyote: 0, buffer: 0, chain: 0, next: 0, jumping: 0, cut: false, bounced: false, lifted: false, air: 0, skid: 0, safe: { x, y, z }, safeFor: 0,
+  x, y, z, vx: 0, vy: 0, vz: 0, face, grounded: true, on: null, coyote: 0, buffer: 0, chain: 0, next: 0, jumping: 0, cut: false, bounced: false, lifted: false, air: 0, skid: 0, slip: false, safe: { x, y, z }, safeFor: 0,
 });
 
 export const wrap = (a: number): number => { let r = a % (2 * Math.PI); if (r > Math.PI) r -= 2 * Math.PI; if (r <= -Math.PI) r += 2 * Math.PI; return r; };
@@ -68,10 +71,14 @@ export function stepHero(h: HeroState, i: HeroInput, g: Ground, dt: number, spee
   const dx = tx - h.vx, dz = tz - h.vz, d = Math.hypot(dx, dz), k = d > 0 ? Math.min(1, (rate * dt) / d) : 0;
   h.vx += dx * k; h.vz += dz * k;
   if (want > 0.08) h.face += wrap(Math.atan2(i.x, i.z) - h.face) * ease(h.grounded ? 17 : 8, dt);
+  // I en skrent som er for bratt, kommer han seg ikke oppover – bare bortover og ned.
+  const bank = h.grounded && !h.on ? g.slope(h.x, h.z) : null;
+  h.slip = !!bank && bank.tan > FEEL.steep;
+  if (h.slip) { const down = h.vx * bank!.x + h.vz * bank!.z; if (down < 0) { h.vx -= bank!.x * down; h.vz -= bank!.z * down; } }
 
   // Hopp: trykket huskes et øyeblikk, og kanten er litt snill.
   h.buffer = i.jump ? FEEL.buffer : Math.max(0, h.buffer - dt);
-  h.coyote = h.grounded ? FEEL.coyote : Math.max(0, h.coyote - dt);
+  h.coyote = h.slip ? 0 : h.grounded ? FEEL.coyote : Math.max(0, h.coyote - dt);
   h.chain = Math.max(0, h.chain - dt);
   if (h.buffer > 0 && h.coyote > 0) {
     const n = h.chain > 0 && now > 2.6 ? h.next : 0;
@@ -90,13 +97,22 @@ export function stepHero(h: HeroState, i: HeroInput, g: Ground, dt: number, spee
 
   // Bortover: vegger skyver ham ut, bratte bakker stopper ham.
   let nx = h.x + h.vx * dt, nz = h.z + h.vz * dt;
-  const step = h.grounded ? 0.45 : 0.3;
-  const blocked = (x: number, z: number) => g.terrain(x, z) > h.y + step && g.terrain(x, z) > g.terrain(h.x, h.z);
+  const step = h.grounded ? 0.45 : 0.3, here = g.terrain(h.x, h.z);
+  // En skrent som er for bratt til å stå i, er en vegg: han går ikke inn i den nedenfra, og ingen blir løftet oppover en klippe på vei opp i et hopp.
+  const blocked = (x: number, z: number) => { const t = g.terrain(x, z); return t > here && (t > h.y + step || (t > h.y + 0.04 && g.slope(x, z).tan > FEEL.steep)); };
   if (blocked(nx, nz)) {
     if (!blocked(nx, h.z)) { nz = h.z; h.vz = 0; } else if (!blocked(h.x, nz)) { nx = h.x; h.vx = 0; } else { nx = h.x; nz = h.z; h.vx = 0; h.vz = 0; }
   }
+  // Stjernesløret foran en stengt port: han glir langs det, men kommer aldri gjennom.
+  const free = !g.fenced(h.x, h.z), shut = free ? g.fenced(nx, nz) : null;
+  if (shut) {
+    if (!g.fenced(nx, h.z)) { nz = h.z; h.vz = 0; } else if (!g.fenced(h.x, nz)) { nx = h.x; h.vx = 0; } else { nx = h.x; nz = h.z; h.vx = 0; h.vz = 0; }
+    out.push({ type: "fence", gate: shut });
+  }
   const p = g.push(nx, nz, h.y, FEEL.radius, FEEL.height, step);
   if (p.hit) { const ox = p.x - nx, oz = p.z - nz, l = Math.hypot(ox, oz); if (l > 1e-5) { const into = (h.vx * ox + h.vz * oz) / l; if (into < 0) { h.vx -= (ox / l) * into; h.vz -= (oz / l) * into; } } }
+  // Ingenting – verken en stein eller en stolpe – skyver ham gjennom sløret eller inn i fjellet.
+  if ((free && g.fenced(p.x, p.z)) || (p.hit && g.terrain(p.x, p.z) > Math.max(h.y, here) + step)) { p.x = h.x; p.z = h.z; }
   h.x = p.x; h.z = p.z;
 
   // Opp og ned.
@@ -106,15 +122,17 @@ export function stepHero(h: HeroState, i: HeroInput, g: Ground, dt: number, spee
       h.y = f.y; h.on = f.solid;
       if (!f.solid) {
         const s = g.slope(h.x, h.z);
-        // For bratt til å stå: skli ned.
-        if (s.tan > FEEL.steep) { const v = 5.5 * dt; const q = g.push(h.x + s.x * v, h.z + s.z * v, h.y, FEEL.radius, FEEL.height); h.x = q.x; h.z = q.z; h.y = Math.min(h.y, g.floor(h.x, h.z, h.y).y); }
+        // For bratt til å stå: skli ned – aldri oppover, aldri inn i fjellet og aldri gjennom sløret.
+        if (s.tan > FEEL.steep) { const v = FEEL.slide * dt; const q = g.push(h.x + s.x * v, h.z + s.z * v, h.y, FEEL.radius, FEEL.height); if (g.terrain(q.x, q.z) <= f.y + 0.02 && (!free || !g.fenced(q.x, q.z))) { h.x = q.x; h.z = q.z; } h.y = Math.min(h.y, g.floor(h.x, h.z, h.y).y); }
       }
     } else { h.grounded = false; h.on = null; h.vy = 0; h.jumping = 0; h.air = 0; h.cut = false; h.bounced = false; h.lifted = false; }
   } else {
     let y = h.y + h.vy * dt;
-    if (h.vy > 0) { const c = g.ceiling(h.x, h.z, h.y + FEEL.height - 0.1); if (y + FEEL.height > c) { y = Math.max(h.y, c - FEEL.height); h.vy = 0; } }
+    // Tak: alt som har undersiden over livet hans. Hodet kommer aldri inn i det, uansett fart.
+    if (h.vy > 0) { const c = g.ceiling(h.x, h.z, h.y + FEEL.height * 0.5); if (y + FEEL.height > c) { y = Math.min(y, Math.max(h.y, c - FEEL.height)); h.vy = 0; } }
     const f = g.floor(h.x, h.z, h.y, 0.3);
-    if (h.vy <= 0 && y <= f.y) {
+    // Lander når han faller ned på noe – eller når en slak bakke kommer opp og møter ham midt i satsen.
+    if (y <= f.y && (h.vy <= 0 || !f.solid)) {
       const speedDown = -h.vy;
       h.y = f.y;
       if (f.solid?.bounce) {

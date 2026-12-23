@@ -29,11 +29,14 @@ export type Solid = {
 export type Live = Solid & { on: boolean; cx: number; cz: number; cy: number; dx: number; dy: number; dz: number };
 
 export type Water = { level: number; inside: (x: number, z: number) => boolean };
+/** Et gjerde uten høyde og uten hull: bak linja kommer ingen før porten er åpen – verken til fots, over fjellet eller gjennom lufta. */
+export type Fence = { gate: string; behind: (x: number, z: number) => boolean };
 export type LevelShape = {
   minX: number; maxX: number; minZ: number; maxZ: number;
   height: (x: number, z: number) => number;
   water: Water[];
   solids: Solid[];
+  fences?: Fence[];
 };
 export type Floor = { y: number; solid: Live | null };
 
@@ -50,6 +53,7 @@ export class Ground {
   private readonly buckets = new Map<number, Live[]>();
   private readonly movers: Live[];
   private readonly wide: Live[];
+  private shut: Fence[] = [];
 
   constructor(readonly level: LevelShape, gates: ReadonlySet<string> = new Set()) {
     this.cols = Math.round((level.maxX - level.minX) / CELL) + 1;
@@ -75,6 +79,13 @@ export class Ground {
 
   setGates(open: ReadonlySet<string>) {
     for (const s of this.solids) s.on = (!s.gate || open.has(s.gate)) && (!s.until || !open.has(s.until));
+    this.shut = (this.level.fences ?? []).filter((f) => !open.has(f.gate));
+  }
+
+  /** Porten som stenger for dette stedet, eller null når man kan være her. */
+  fenced(x: number, z: number): string | null {
+    for (const f of this.shut) if (f.behind(x, z)) return f.gate;
+    return null;
   }
 
   /** Flytter det som beveger seg til tidspunktet `t`, og husker hvor langt det flyttet seg (så man blir med). */
