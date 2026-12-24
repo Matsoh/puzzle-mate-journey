@@ -36,18 +36,25 @@ export type Work = { seed: number; style: number[]; kinds: string; site: number;
 export type Piece = { kind: Kind; x: number; y: number; z: number; rot: number; size: number; parent: number };
 
 export type AlfState = {
-  v: 1; seed: number; tick: number; at: number;
+  v: 2; seed: number; tick: number; at: number;
   energy: number; hunger: number; sleep: number; joy: number;
   berries: number; taken: number; growth: number; stage: number; cocoon: number;
   gene: Record<Gene, number>; hue: number; life: Record<Tally, number>;
   /** Lynnet han ble født med: hvor godt han liker hver ting i seg selv (plass som i ACTS). Det er derfor to Alfer aldri lever likt. */
   temper: number[];
   x: number; z: number; area: number; goal: [number, number] | null; route: number[]; doing: Act; left: number; carry: number;
-  plan: { a: number; s: string; w: number; bonus: number; t: number } | null;
+  /** Det han holder på med: handlingen, hva han sanset da han valgte (x), hva han kunne velge mellom (m, som biter) og hvordan han hadde det. */
+  plan: { a: number; x: number[]; m: number; w: number; bonus: number; t: number } | null;
   /** Det forrige han gjorde, og hvor mange ganger på rad: det samme om og om igjen blir kjedelig. */
   last: number; streak: number;
-  /** Hjernen: for hver situasjon, hvor godt hver handling har gått (q) og hvor ofte den er prøvd (k). */
-  q: Record<string, number[]>; k: Record<string, number[]>; habits: Record<string, number>; n: [number, number, number];
+  /** Hjernen: nerveceller og koblingene mellom dem (fra, til, styrke). De ti første cellene er sansene, de sju neste handlingene, resten har han grodd selv. */
+  cells: number; from: number[]; to: number[]; w: number[];
+  /** Det han sist sanset, hvor godt valgene hans pleier å gå nå (rbar) og gikk da han var nyfødt (r0, de 200 første), og hvor mange valg han har tatt. */
+  seen: number[]; rbar: number; r0: number; picks: number;
+  /** Minner han spiller om igjen når han sover, og hvor mange drømmer han har hatt. */
+  mem: { x: string; a: number; m: number; r: number }[]; dreams: number;
+  /** Hvor ofte instinktet, en sikker vane eller prøving har bestemt. */
+  n: [number, number, number];
   style: number[]; base: number[]; best: number; works: Work[];
   song: number[]; diary: { tick: number; text: string }[]; bond: number;
 };
@@ -69,13 +76,15 @@ export type AlfWorld = {
 };
 export type AlfEvent =
   | { type: "berries"; n: number } | { type: "eat" } | { type: "piece"; work: number; kind: Kind } | { type: "work"; pieces: number; height: number }
-  | { type: "sing"; notes: number[]; kept: boolean } | { type: "cocoon" } | { type: "stage"; gene: Gene } | { type: "greet" } | { type: "habit"; act: Act };
+  | { type: "sing"; notes: number[]; kept: boolean } | { type: "cocoon" } | { type: "stage"; gene: Gene } | { type: "greet" } | { type: "dream"; act: Act; good: boolean } | { type: "brain"; grew: number; pruned: number; cells: number };
 
 const clamp = (v: number, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
 const round2 = (v: number) => Math.round(v * 100) / 100;
 /** Tilfeldighet som bor i tilstanden hans, så livet kan spilles om igjen. */
 const dice = (s: { seed: number }) => () => { s.seed = (s.seed + 0x6d2b79f5) | 0; let t = s.seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const note = (s: AlfState, text: string) => { s.diary.push({ tick: s.tick, text }); if (s.diary.length > DIARY) s.diary.shift(); };
+/** Hva en forvandling ga ham mest av, i ord («lengre bein»). */
+export const shapeOf = (g: Gene) => SHAPES[g][2];
 export const dayOf = (tick: number) => 1 + Math.floor(tick / 400);
 export const needOf = (stage: number) => Math.min(36, 8 + stage * 3);
 export const capOf = (s: AlfState) => 20 + Math.round(s.gene.arms * 14);
@@ -83,13 +92,14 @@ export const songMax = (s: AlfState) => 4 + Math.round(s.gene.crest * 8);
 
 export function newAlf(seed: number, world: Pick<AlfWorld, "food" | "home">, now: number): AlfState {
   const s: AlfState = {
-    v: 1, seed: seed | 0, tick: 0, at: now, energy: 70, hunger: 30, sleep: 10, joy: 0.5, berries: 0, taken: Math.floor(world.food / COINS_PER_BERRY) - 6, growth: 0, stage: 0, cocoon: 0,
+    v: 2, seed: seed | 0, tick: 0, at: now, energy: 70, hunger: 30, sleep: 10, joy: 0.5, berries: 0, taken: Math.floor(world.food / COINS_PER_BERRY) - 6, growth: 0, stage: 0, cocoon: 0,
     gene: { legs: 0.2, arms: 0.2, crest: 0.2, eyes: 0.2, round: 0.2, glow: 0.1, tail: 0.2, horn: 0.1 }, hue: 0, temper: [], life: { walk: 0, build: 0, sing: 0, friend: 0, rest: 0, night: 0, eat: 0, far: 0 },
-    x: world.home[0], z: world.home[1], area: 0, goal: null, route: [], doing: "rest", left: 0, carry: -1, plan: null, last: -1, streak: 0, q: {}, k: {}, habits: {}, n: [0, 0, 0],
+    x: world.home[0], z: world.home[1], area: 0, goal: null, route: [], doing: "rest", left: 0, carry: -1, plan: null, last: -1, streak: 0, cells: 0, from: [], to: [], w: [], seen: [0, 0, 0, 0, 0, 0, 0, 0, 0, 1], rbar: 0, r0: 0, picks: 0, mem: [], dreams: 0, n: [0, 0, 0],
     style: [], base: [], best: 0, works: [], song: [0, 2, 4], diary: [], bond: 0,
   };
   const rnd = dice(s);
-  s.hue = rnd(); s.temper = ACTS.map((_, i) => (i < 2 ? 0 : round2((rnd() - 0.5) * 0.5))); for (const g of GENES) s.gene[g] = round2(clamp(s.gene[g] + (rnd() - 0.5) * 0.16));
+  wire(s, rnd);
+  s.hue = rnd(); s.temper = ACTS.map((_, i) => (i < 2 ? 0 : round2((rnd() - 0.5) * 0.8))); for (const g of GENES) s.gene[g] = round2(clamp(s.gene[g] + (rnd() - 0.5) * 0.16));
   s.style = Array.from({ length: 8 }, () => round2(rnd())); s.base = s.style.slice();
   s.works.push({ seed: (rnd() * 1e9) | 0, style: s.style.slice(), kinds: "", site: 0, done: false });
   note(s, "Alf våknet i skogen for første gang.");
@@ -135,7 +145,103 @@ export function likes(song: number[], gene: Record<Gene, number>): number {
 // ─── Ett steg i livet ────────────────────────────────────────────────────────────────────────────────────────
 const wellbeing = (s: AlfState) => (s.energy - 0.7 * s.hunger - 0.5 * s.sleep) / 100 + s.joy * 0.3;
 const heroNear = (s: AlfState, w: AlfWorld) => !!w.hero && Math.hypot(w.hero.x - s.x, w.hero.z - s.z) < 5 + s.gene.eyes * 8;
-export const situation = (s: AlfState, w: AlfWorld) => `${s.energy < 30 ? 0 : s.energy < 65 ? 1 : 2}${s.hunger > 55 ? 1 : 0}${s.sleep > 65 ? 1 : 0}${s.carry >= 0 ? 1 : 0}${heroNear(s, w) ? 1 : 0}`;
+
+// ─── Hjernen: et nett av nerveceller som han selv får til å vokse ───────────────────────────────────────────
+// De ti første cellene er sansene, de sju neste er handlingene. Resten har han grodd selv, og hver ny celle kan
+// bare lytte til eldre celler – så tanken går én vei, fra sans til handling, gjennom stadig flere lag.
+// Ingen har trent nettet: det begynner med svake, tilfeldige koblinger og formes bare av livet hans.
+export const SENSES = ["lite energi", "mye energi", "sulten", "trøtt", "bærer noe", "helten er nær", "kveld", "har bær", "glad", "alltid på"] as const;
+const NS = SENSES.length, NM = ACTS.length, FIRST = NS + NM, MEMORIES = 48, TEMP = 0.5;
+/** Like mange nerveceller som rundormen C. elegans – lenger vokser ikke hjernen hans. */
+export const MAX_CELLS = 302, MAX_LINKS = 900;
+const round3 = (v: number) => Math.round(v * 1000) / 1000;
+export function sense(s: AlfState, w: AlfWorld): number[] {
+  return [clamp(1 - s.energy / 50), clamp((s.energy - 50) / 50), s.hunger / 100, s.sleep / 100, s.carry >= 0 ? 1 : 0, heroNear(s, w) ? 1 : 0, w.night ? 1 : 0, clamp(s.berries / 5), clamp(s.joy), 1].map(round2);
+}
+type Wiring = Pick<AlfState, "cells" | "from" | "to" | "w">;
+/** Koblingene ligger i den rekkefølgen tanken går: først inn til de eldste cellene han har grodd, til slutt inn til handlingene. */
+function sortLinks(s: Wiring) {
+  const key = (t: number) => (t >= FIRST ? t : 1e6 + t), order = s.to.map((_, i) => i).sort((a, b) => key(s.to[a]!) - key(s.to[b]!) || s.from[a]! - s.from[b]!);
+  const f = order.map((i) => s.from[i]!), t = order.map((i) => s.to[i]!), w = order.map((i) => s.w[i]!); s.from = f; s.to = t; s.w = w;
+}
+/** Nye celler: hver lytter til fire av cellene det er mest liv i, og snakker til to–tre handlinger. */
+function sprout(s: Wiring, rnd: () => number, n: number): number {
+  let grew = 0;
+  for (; grew < n && s.cells < MAX_CELLS && s.from.length + 7 <= MAX_LINKS; grew++) {
+    const c = s.cells++, pool: number[] = Array.from({ length: c }, (_, i) => (i >= NS && i < FIRST ? 0 : 0.3));
+    for (let i = 0; i < s.from.length; i++) pool[s.from[i]!]! += Math.abs(s.w[i]!);
+    const pick = () => { let r = rnd() * pool.reduce((a, b) => a + b, 0); for (let i = 0; i < pool.length; i++) { r -= pool[i]!; if (r <= 0 && pool[i]! > 0) { pool[i] = 0; return i; } } return 0; };
+    for (let i = 0; i < 4; i++) { s.from.push(pick()); s.to.push(c); s.w.push(round3((rnd() - 0.5) * 0.9)); }
+    const first = Math.floor(rnd() * NM), outs = 2 + (rnd() < 0.5 ? 1 : 0);
+    for (let i = 0; i < outs; i++) { s.from.push(c); s.to.push(NS + ((first + i * 3) % NM)); s.w.push(round3((rnd() - 0.5) * 0.3)); }
+  }
+  sortLinks(s); return grew;
+}
+/** Nyfødt: hver sans har en svak, tilfeldig tråd til hver handling, og seks egne celler. */
+function wire(s: Wiring, rnd: () => number) {
+  s.cells = FIRST; s.from = []; s.to = []; s.w = [];
+  for (let i = 0; i < NS; i++) for (let m = 0; m < NM; m++) { s.from.push(i); s.to.push(NS + m); s.w.push(round3((rnd() - 0.5) * 0.2)); }
+  sprout(s, rnd, 6);
+}
+/** Tanken: fra det han sanser, celle for celle, til hvor mye hver handling frister. */
+function think(s: Wiring, x: number[]) {
+  const a = new Float64Array(s.cells), sum = new Float64Array(s.cells), ready = new Uint8Array(s.cells);
+  for (let i = 0; i < NS; i++) { a[i] = x[i] ?? 0; ready[i] = 1; }
+  for (let i = 0; i < s.from.length; i++) { const f = s.from[i]!, t = s.to[i]!; if (!ready[f]) { a[f] = Math.tanh(sum[f]!); ready[f] = 1; } sum[t] = sum[t]! + s.w[i]! * a[f]!; }
+  for (let c = FIRST; c < s.cells; c++) if (!ready[c]) a[c] = Math.tanh(sum[c]!);
+  return { a, sum };
+}
+/** Hvor sannsynlig hver handling er (bare de han kan gjøre akkurat nå, gitt som biter i `mask`). */
+function odds(s: AlfState, sum: Float64Array, mask: number): number[] {
+  const z = ACTS.map((_, i) => ((mask >> i) & 1 ? Math.exp(clamp((sum[NS + i]! + (s.temper[i] ?? 0)) / TEMP, -30, 30)) : 0)), total = z.reduce((a, b) => a + b, 0) || 1;
+  const open = z.filter((v) => v > 0).length || 1;
+  // Litt lek er det alltid igjen: ett valg av ti er ren nysgjerrighet, så han stivner aldri helt i det han kan.
+  return z.map((v) => (v > 0 ? 0.9 * (v / total) + 0.1 / open : 0));
+}
+/** Det nettet hans ville valgt i en gitt situasjon – for å se hva han har lært. */
+export const prefer = (s: AlfState, x: number[], mask = 127): number[] => odds(s, think(s, x).sum, mask);
+/**
+ * Læring. Koblingene som var med på et valg, styrkes når det gikk bedre enn han pleier å ha det, og svekkes når det
+ * gikk dårligere – sterkest for de cellene som var mest aktive. `surprise` er forskjellen, `rate` hvor mye han tar inn.
+ */
+function teach(s: AlfState, x: number[], mask: number, act: number, surprise: number, rate: number) {
+  const { a, sum } = think(s, x), p = odds(s, sum, mask), blame = new Float64Array(s.cells);
+  for (let i = s.from.length - 1; i >= 0; i--) {
+    const f = s.from[i]!, t = s.to[i]!, w = s.w[i]!;
+    const push = t < FIRST ? ((mask >> (t - NS)) & 1 ? (t - NS === act ? 1 : 0) - p[t - NS]! : 0) : blame[t]! * (1 - a[t]! * a[t]!);
+    if (f >= FIRST) blame[f] = blame[f]! + w * push;
+    s.w[i] = round3(clamp(w + rate * (t < FIRST ? 0.12 : 0.05) * surprise * a[f]! * push, -3, 3));
+  }
+}
+/** Ved hver forvandling: koblinger han ikke bruker, visner, celler ingen lytter til, forsvinner – og nye vokser fram. */
+function grow(s: AlfState, rnd: () => number): { grew: number; pruned: number } {
+  const before = s.from.length; let keep = s.w.map((v, i) => Math.abs(v) >= 0.015 || (s.from[i]! < NS && s.to[i]! < FIRST));
+  for (let again = true; again; ) {
+    again = false; const heard = new Uint8Array(s.cells), fed = new Uint8Array(s.cells);
+    keep.forEach((k, i) => { if (k) { heard[s.from[i]!] = 1; fed[s.to[i]!] = 1; } });
+    keep = keep.map((k, i) => { const f = s.from[i]!, t = s.to[i]!; if (k && ((t >= FIRST && !heard[t]) || (f >= FIRST && !fed[f]))) { again = true; return false; } return k; });
+  }
+  const used = new Uint8Array(s.cells); keep.forEach((k, i) => { if (k) { used[s.from[i]!] = 1; used[s.to[i]!] = 1; } });
+  const map: number[] = []; let n = FIRST; for (let c = 0; c < s.cells; c++) map[c] = c < FIRST ? c : used[c] ? n++ : -1;
+  const f: number[] = [], t: number[] = [], w: number[] = []; keep.forEach((k, i) => { if (k) { f.push(map[s.from[i]!]!); t.push(map[s.to[i]!]!); w.push(s.w[i]!); } });
+  s.from = f; s.to = t; s.w = w; s.cells = n;
+  return { pruned: before - f.length, grew: sprout(s, rnd, 3 + Math.min(9, s.stage)) };
+}
+const DREAM: Record<Act, string> = { rest: "å sove", eat: "stjernebær", roam: "en lang tur", gather: "noe han fant", build: "byggverket sitt", sing: "sangen sin", greet: "at noen hilste på ham" };
+/**
+ * Drøm. Han henter fram noen minner og spiller om igjen det som gikk best i forhold til hva han ventet – og lærer av det
+ * en gang til. Samtidig svekkes alle koblinger en anelse, så det han ikke bruker, blekner mens han sover.
+ */
+function dream(s: AlfState, rnd: () => number, out: AlfEvent[]) {
+  let m = s.mem[Math.floor(rnd() * s.mem.length)]!;
+  for (let i = 0; i < 4; i++) { const o = s.mem[Math.floor(rnd() * s.mem.length)]!; if (o.r > m.r) m = o; }
+  const act = ACTS[m.a]!, good = m.r > s.rbar, last = s.diary[s.diary.length - 1];
+  if (good) teach(s, [...m.x].map((d) => Number(d) / 9), m.m, m.a, clamp(m.r - s.rbar, 0, 1.5), 0.2);
+  for (let i = 0; i < s.w.length; i++) s.w[i] = round3(s.w[i]! * 0.999);
+  s.dreams++; out.push({ type: "dream", act, good });
+  if (good && act !== "rest" && rnd() < 0.2 && !(last && last.text.startsWith("Alf drømte") && dayOf(last.tick) === dayOf(s.tick))) note(s, `Alf drømte om ${DREAM[act]}.`);
+}
+
 const current = (s: AlfState) => s.works[s.works.length - 1]!;
 
 function walk(s: AlfState, w: AlfWorld): "going" | "there" | "blocked" {
@@ -154,21 +260,23 @@ function walk(s: AlfState, w: AlfWorld): "going" | "there" | "blocked" {
 }
 const headFor = (s: AlfState, w: AlfWorld, x: number, z: number, area: number) => { s.route = area !== s.area ? w.road(s.area, area) : []; s.route.push(x, z); s.goal = [s.route.shift()!, s.route.shift()!]; };
 
-function choose(s: AlfState, w: AlfWorld, rnd: () => number, out: AlfEvent[]) {
-  const key = situation(s, w), q = (s.q[key] ??= ACTS.map(() => 0)), k = (s.k[key] ??= ACTS.map(() => 0));
+function choose(s: AlfState, w: AlfWorld, rnd: () => number) {
+  const x = sense(s, w); s.seen = x;
   const can = ACTS.map((a) => a === "rest" || (a === "eat" ? s.berries >= 1 && s.hunger > 15 : a === "build" ? s.carry >= 0 && s.energy > 15 : a === "gather" ? s.carry < 0 && s.energy > 14 : a === "greet" ? heroNear(s, w) : s.energy > 10));
-  let a: number, how = 2;
+  const mask = can.reduce((bits, ok, i) => bits | (ok ? 1 << i : 0), 0);
+  let a = 0, how = 2;
   // Instinkt: kroppen går foran alt annet.
-  if (s.sleep >= 92 || s.energy <= 8) { a = 0; how = 0; } else if (s.hunger >= 80 && can[1]) { a = 1; how = 0; }
+  if (s.sleep >= 92 || s.energy <= 8) how = 0; else if (s.hunger >= 80 && can[1]) { a = 1; how = 0; }
   else {
-    const like = (i: number) => q[i]! + (s.temper[i] ?? 0), order = ACTS.map((_, i) => i).filter((i) => can[i]).sort((x, y) => like(y) - like(x)), best = order[0]!, lead = order.length > 1 ? like(best) - like(order[1]!) : 1;
-    // Vane: det som har gått godt mange ganger i akkurat denne situasjonen, gjør han uten å tenke.
-    if (k[best]! >= 8 && lead > 0.1) { if (s.habits[key] !== best) { s.habits[key] = best; out.push({ type: "habit", act: ACTS[best]! }); } if (rnd() < 0.88) { a = best; how = 1; } else a = -1; } else a = -1;
-    // Ellers prøver han seg fram – helst det han kjenner minst.
-    if (a < 0) { const weight = order.map((i) => Math.exp((like(i) + 0.6 / Math.sqrt(1 + k[i]!)) / 0.35)); let pick = rnd() * weight.reduce((x, y) => x + y, 0); a = order[order.length - 1]!; for (let i = 0; i < order.length; i++) { pick -= weight[i]!; if (pick <= 0) { a = order[i]!; break; } } }
+    // Ellers bestemmer nettet: hver handling frister så mye som cellene sier, og han velger etter det – oftest det som frister mest.
+    const p = odds(s, think(s, x).sum, mask); let pick = rnd();
+    for (let i = 0; i < p.length; i++) if (p[i]! > 0) { a = i; pick -= p[i]!; if (pick <= 0) break; }
+    // Er han sikker i sin sak, er det en vane. Ellers prøver han seg fram.
+    how = p[a]! >= 0.6 ? 1 : 2;
   }
   s.streak = a === s.last ? Math.min(5, s.streak + 1) : 0; s.last = a;
-  s.n[how as 0 | 1 | 2]++; s.doing = ACTS[a]!; s.plan = { a, s: key, w: wellbeing(s), bonus: a > 1 ? -0.08 * s.streak : 0, t: s.tick }; s.goal = null; s.route = [];
+  s.n[how as 0 | 1 | 2]++; s.doing = ACTS[a]!; // Lynnet teller: det han liker i seg selv, gir ham litt ekstra glede hver gang – derfor velger to Alfer ulikt selv i samme skog.
+  s.plan = { a, x, m: mask, w: wellbeing(s), bonus: (a > 1 ? -0.08 * s.streak : 0) + (s.temper[a] ?? 0) * 0.3, t: s.tick }; s.goal = null; s.route = [];
   const act = s.doing;
   if (act === "rest") { s.left = 40; if (s.energy > 5 && Math.hypot(w.home[0] - s.x, w.home[1] - s.z) > 3) headFor(s, w, w.home[0], w.home[1], 0); }
   else if (act === "roam") {
@@ -211,19 +319,28 @@ function emerge(s: AlfState, rnd: () => number): AlfEvent {
 }
 
 /** Ett steg. Endrer `s` og forteller hva som skjedde, så skogen kan vise det. */
-export function tick(s: AlfState, w: AlfWorld): AlfEvent[] {
+export function tick(s: AlfState, w: AlfWorld, opt: { learn?: boolean; dream?: boolean } = {}): AlfEvent[] {
   const out: AlfEvent[] = [], rnd = dice(s);
   s.tick++;
   const fresh = Math.floor(w.food / COINS_PER_BERRY) - s.taken;
   if (fresh > 0) { const got = Math.min(fresh, BERRY_CAP - s.berries); s.taken += fresh; if (got > 0) { s.berries += got; out.push({ type: "berries", n: got }); } }
   s.hunger = clamp(s.hunger + 0.45, 0, 100); s.sleep = clamp(s.sleep + (w.night ? 1.1 : 0.6), 0, 100); s.energy = clamp(s.energy - (s.hunger >= 90 ? 0.6 : 0.25), 0, 100); s.joy = round2(s.joy * 0.97); if (w.night) s.life.night += 0.2;
-  if (s.cocoon > 0) { s.cocoon--; s.sleep = clamp(s.sleep - 6, 0, 100); s.energy = clamp(s.energy + 2, 0, 100); if (!s.cocoon) out.push(emerge(s, rnd)); return out; }
-  if (!s.plan) choose(s, w, rnd, out);
+  if (s.cocoon > 0) { s.cocoon--; s.sleep = clamp(s.sleep - 6, 0, 100); s.energy = clamp(s.energy + 2, 0, 100); if (!s.cocoon) {
+      out.push(emerge(s, rnd));
+      // Hjernen vokser sammen med kroppen: nye celler der det er mest liv, og det han ikke bruker, visner.
+      const g = grow(s, rnd); out.push({ type: "brain", ...g, cells: s.cells });
+      note(s, `Hjernen hans vokste: ${g.grew} nye nerveceller, ${s.cells} i alt.${g.pruned ? ` ${g.pruned} koblinger visnet.` : ""}`);
+    }
+    return out;
+  }
+  if (!s.plan) choose(s, w, rnd);
   const plan = s.plan!, act = s.doing; let done = false;
   const way = walk(s, w), here = Math.min(w.areas - 1, w.areaOf(s.x, s.z)); s.left--;
   if (here !== s.area) { s.area = here; s.life.far++; }
   if (act === "rest") {
     if (way !== "going") { const home = Math.hypot(w.home[0] - s.x, w.home[1] - s.z) < 4; s.energy = clamp(s.energy + (home ? 6 : 4) * (s.hunger >= 100 ? 0.5 : 1) * (1 + s.gene.round * 0.6), 0, 100); s.sleep = clamp(s.sleep - 9, 0, 100); s.life.rest++; }
+    // Drømmer: når han sover, spiller han om igjen det som overrasket ham mest, og lærer av det en gang til.
+    if (way !== "going" && s.sleep >= 8 && s.tick % 2 === 0 && opt.dream !== false && s.mem.length >= 6) dream(s, rnd, out);
     done = s.left <= 0 || (way !== "going" && s.sleep < 8 && s.energy > 55) || (s.hunger >= 85 && s.berries >= 1 && s.sleep < 60);
   } else if (act === "eat") {
     s.berries--; s.hunger = clamp(s.hunger - 34, 0, 100); s.energy = clamp(s.energy + 8 + s.gene.tail * 10, 0, 100); s.growth++; s.life.eat++; plan.bonus += 0.25; out.push({ type: "eat" }); done = true;
@@ -245,15 +362,17 @@ export function tick(s: AlfState, w: AlfWorld): AlfEvent[] {
     s.life.sing++; s.energy = clamp(s.energy - 1.5, 0, 100); s.joy = round2(Math.min(1, s.joy + (heroNear(s, w) ? 0.3 : 0.12))); plan.bonus += kept ? 0.15 : 0; out.push({ type: "sing", notes: s.song.slice(), kept }); done = true;
   } else { if (heroNear(s, w)) { s.bond = round2(Math.min(1, s.bond + 0.01)); s.life.friend++; s.joy = round2(Math.min(1, s.joy + 0.4)); plan.bonus += 0.4; out.push({ type: "greet" }); } done = true; }
   if (done) {
-    // Læring: gikk det bedre eller dårligere enn han ventet? Det han lærer, er bare hans egne erfaringer.
+    // Læring: gikk det bedre eller dårligere enn han pleier å ha det? Det han lærer, er bare hans egne erfaringer.
     // (Tiden går uansett – at noe tok lang tid, skal ikke i seg selv telle mot det.)
-    const q = s.q[plan.s]!, k = s.k[plan.s]!, reward = wellbeing(s) - plan.w + plan.bonus + 0.006 * (s.tick - plan.t);
-    q[plan.a] = round2(q[plan.a]! + 0.25 * (reward - q[plan.a]!)); k[plan.a] = Math.min(999, k[plan.a]! + 1); s.plan = null; s.goal = null; s.route = [];
+    const reward = wellbeing(s) - plan.w + plan.bonus + 0.006 * (s.tick - plan.t);
+    if (opt.learn !== false) teach(s, plan.x, plan.m, plan.a, clamp(reward - s.rbar, -1.5, 1.5), 1);
+    // Han husker det, så han kan drømme om det.
+    s.mem.push({ x: plan.x.map((v) => Math.round(v * 9)).join(""), a: plan.a, m: plan.m, r: round2(reward) }); if (s.mem.length > MEMORIES) s.mem.shift();
+    if (s.picks < 200) s.r0 = round3(s.r0 + reward / 200);
+    s.picks++; s.rbar = round3(s.rbar + 0.03 * (reward - s.rbar)); s.plan = null; s.goal = null; s.route = [];
   }
-  for (const e of out) if (e.type === "habit") note(s, `Alf har fått en vane: ${HABIT[e.act]}.`);
   return out;
 }
-const HABIT: Record<Act, string> = { rest: "å hvile når kroppen sier fra", eat: "å spise før han blir for sulten", roam: "å gå på oppdagelsesferd", gather: "å lete etter ting å bygge med", build: "å bygge med det han bærer på", sing: "å synge", greet: "å hilse når noen kommer" };
 
 /** Tiden som har gått mens ingen så på. Gir antall steg han levde. */
 export function wake(s: AlfState, now: number, w: AlfWorld): number {
@@ -264,15 +383,27 @@ export function wake(s: AlfState, now: number, w: AlfWorld): number {
 /** Helten hilste på ham. */
 export function greeted(s: AlfState) { s.bond = round2(Math.min(1, s.bond + 0.03)); s.joy = round2(Math.min(1, s.joy + 0.5)); s.life.friend += 2; if (s.plan) s.plan.bonus += 0.3; }
 
-export type AlfView = { day: number; stage: number; mood: "puppe" | "sover" | "sulten" | "trøtt" | "glad" | "rolig"; doing: string; berries: number; growth: number; need: number; works: number; pieces: number; cap: number; habits: number; brain: [number, number, number]; body: string; song: number[]; diary: string[] };
+export type AlfView = { day: number; stage: number; mood: "puppe" | "sover" | "sulten" | "trøtt" | "glad" | "rolig"; doing: string; berries: number; growth: number; need: number; works: number; pieces: number; cap: number; net: { cells: number; own: number; links: number; nodes: number[][]; edges: number[][]; senses: string[]; acts: string[] }; now: number; then: number | null; dreams: number; brain: [number, number, number]; body: string; song: number[]; diary: string[] };
 const DOING: Record<Act, string> = { rest: "hviler", eat: "spiser stjernebær", roam: "er på oppdagelsesferd", gather: "leter etter noe å bygge med", build: "bygger", sing: "synger", greet: "hilser" };
 export function moodOf(s: AlfState): AlfView["mood"] { return s.cocoon > 0 ? "puppe" : s.doing === "rest" && s.sleep > 20 && !s.goal ? "sover" : s.hunger > 75 ? "sulten" : s.sleep > 75 || s.energy < 25 ? "trøtt" : s.joy > 0.45 ? "glad" : "rolig"; }
+const ACT_NAME: Record<Act, string> = { rest: "hvile", eat: "spise", roam: "utforske", gather: "lete", build: "bygge", sing: "synge", greet: "hilse" };
+/** Hjernen slik den kan tegnes: sansene til venstre, handlingene til høyre, og cellene han har grodd i en spiral i midten. */
+function brainOf(s: AlfState): AlfView["net"] {
+  const { a, sum } = think(s, s.seen), p = odds(s, sum, 127), own = s.cells - FIRST, nodes: number[][] = [];
+  for (let c = 0; c < s.cells; c++) {
+    if (c < NS) nodes.push([0.06, round3((c + 0.5) / NS), 0, round2(a[c]!)]);
+    else if (c < FIRST) nodes.push([0.94, round3((c - NS + 0.5) / NM), 2, round2(p[c - NS]!)]);
+    else { const k = c - FIRST, r = 0.07 + 0.4 * Math.sqrt((k + 0.5) / Math.max(40, own)), turn = k * 2.39996; nodes.push([round3(0.5 + r * 0.62 * Math.cos(turn)), round3(0.5 + r * Math.sin(turn)), 1, round2(Math.abs(a[c]!))]); }
+  }
+  const strong = s.w.map((_, i) => i).sort((x, y) => Math.abs(s.w[y]!) - Math.abs(s.w[x]!)).slice(0, 160);
+  return { cells: s.cells, own, links: s.from.length, nodes, edges: strong.map((i) => [s.from[i]!, s.to[i]!, round2(s.w[i]!)]), senses: [...SENSES], acts: ACTS.map((x) => ACT_NAME[x]) };
+}
 export function alfView(s: AlfState): AlfView {
   const total = Math.max(1, s.n[0] + s.n[1] + s.n[2]), strong = [...GENES].sort((a, b) => s.gene[b] - s.gene[a]).slice(0, 2).map((g) => SHAPES[g][2].replace(/^(en |et )/, ""));
   const mood = moodOf(s);
   return {
     day: dayOf(s.tick), stage: s.stage, mood, doing: mood === "puppe" ? "ligger i puppen" : mood === "sover" ? "sover" : s.doing === "build" && s.goal ? "er på vei til byggverket sitt" : DOING[s.doing], berries: s.berries, growth: s.growth, need: needOf(s.stage),
-    works: s.works.filter((w) => w.kinds.length).length, pieces: current(s).kinds.length, cap: capOf(s), habits: Object.keys(s.habits).length, brain: [Math.round((s.n[0] / total) * 100), Math.round((s.n[1] / total) * 100), Math.round((s.n[2] / total) * 100)],
+    works: s.works.filter((w) => w.kinds.length).length, pieces: current(s).kinds.length, cap: capOf(s), net: brainOf(s), now: s.rbar, then: s.picks >= 200 ? s.r0 : null, dreams: s.dreams, brain: [Math.round((s.n[0] / total) * 100), Math.round((s.n[1] / total) * 100), Math.round((s.n[2] / total) * 100)],
     body: strong.join(" og "), song: s.song.slice(), diary: s.diary.slice(-6).reverse().map((d) => `Dag ${dayOf(d.tick)}: ${d.text}`),
   };
 }
@@ -280,16 +411,28 @@ export function alfView(s: AlfState): AlfView {
 /** Det som er lagret, eller null når det ikke er en Alf vi kjenner igjen (da blir det født en ny). */
 export function alfOf(raw: unknown, sites: number): AlfState | null {
   const a = raw as AlfState | undefined, num = (v: unknown, lo: number, hi: number) => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi, list = (v: unknown, n: number, lo: number, hi: number) => Array.isArray(v) && v.length === n && v.every((x) => num(x, lo, hi));
-  if (!a || typeof a !== "object" || a.v !== 1) return null;
+  if (!a || typeof a !== "object") return null;
+  // En Alf fra før han fikk nervesystem beholder kroppen, byggverkene og sangen, og får en nyfødt hjerne.
+  if ((a.v as number) === 1) {
+    const old = a as unknown as Record<string, unknown>; delete old["q"]; delete old["k"]; delete old["habits"];
+    Object.assign(a, { v: 2, plan: null, goal: null, route: [], seen: [0, 0, 0, 0, 0, 0, 0, 0, 0, 1], rbar: 0, r0: 0, picks: 0, mem: [], dreams: 0 });
+    if (typeof a.seed !== "number" || !Array.isArray(a.diary)) return null;
+    wire(a, dice(a)); note(a, "Alf fikk et nervesystem.");
+  }
+  if (a.v !== 2) return null;
   const ok = num(a.seed, -2147483648, 2147483647) && num(a.tick, 0, 1e9) && num(a.at, 0, 1e14) && [a.energy, a.hunger, a.sleep].every((v) => num(v, 0, 100)) && num(a.joy, 0, 1) && num(a.berries, 0, BERRY_CAP) && num(a.taken, -1e9, 1e9) && num(a.growth, 0, 99) && num(a.stage, 0, 9999) && num(a.cocoon, 0, 99)
     && !!a.gene && GENES.every((g) => num(a.gene[g], 0, 1)) && num(a.hue, 0, 1) && list(a.temper, ACTS.length, -1, 1) && !!a.life && (Object.keys(SHAPES) as Gene[]).every((g) => num(a.life[SHAPES[g][0]], 0, 1e9))
     && num(a.x, -200, 200) && num(a.z, -200, 200) && num(a.area, 0, 3) && (a.goal === null || list(a.goal, 2, -200, 200)) && Array.isArray(a.route) && a.route.length <= 60 && a.route.every((v) => num(v, -200, 200)) && ACTS.includes(a.doing) && num(a.left, -5, 99) && num(a.carry, -1, KINDS.length - 1)
-    && (a.plan === null || (!!a.plan && num(a.plan.a, 0, ACTS.length - 1) && /^[0-2][01]{4}$/.test(a.plan.s) && num(a.plan.w, -9, 9) && num(a.plan.bonus, -9, 99) && num(a.plan.t, 0, 1e9))) && num(a.last, -1, ACTS.length - 1) && num(a.streak, 0, 5)
-    && [a.q, a.k].every((t) => !!t && typeof t === "object" && Object.keys(t).length <= 48 && Object.entries(t).every(([key, v]) => /^[0-2][01]{4}$/.test(key) && list(v, ACTS.length, -99, 999)))
-    && !!a.habits && Object.entries(a.habits).every(([key, v]) => /^[0-2][01]{4}$/.test(key) && num(v, 0, ACTS.length - 1)) && list(a.n, 3, 0, 1e9)
+    && (a.plan === null || (!!a.plan && num(a.plan.a, 0, ACTS.length - 1) && list(a.plan.x, NS, 0, 1) && num(a.plan.m, 0, 127) && num(a.plan.w, -9, 9) && num(a.plan.bonus, -9, 99) && num(a.plan.t, 0, 1e9))) && num(a.last, -1, ACTS.length - 1) && num(a.streak, 0, 5)
+    && Number.isInteger(a.cells) && num(a.cells, FIRST, MAX_CELLS) && [a.from, a.to, a.w].every((v) => Array.isArray(v) && v.length === a.w.length) && a.w.length <= MAX_LINKS
+    && a.w.every((v, i) => { const f = a.from[i], t = a.to[i]; return num(v, -3, 3) && Number.isInteger(f) && Number.isInteger(t) && f! >= 0 && f! < a.cells && !(f! >= NS && f! < FIRST) && t! >= NS && t! < a.cells && (t! < FIRST || f! < t!); })
+    && list(a.seen, NS, 0, 1) && num(a.rbar, -9, 9) && num(a.r0, -9, 9) && num(a.picks, 0, 1e9) && num(a.dreams, 0, 1e9)
+    && Array.isArray(a.mem) && a.mem.length <= MEMORIES && a.mem.every((m) => !!m && /^\d{10}$/.test(m.x) && num(m.a, 0, NM - 1) && num(m.m, 0, 127) && num(m.r, -9, 9))
+    && list(a.n, 3, 0, 1e9)
     && list(a.style, 8, 0, 1) && list(a.base, 8, 0, 1) && num(a.best, 0, 1e6) && Array.isArray(a.works) && a.works.length >= 1 && a.works.length <= WORKS && a.works.every((w) => !!w && num(w.seed, -2147483648, 2147483647) && list(w.style, 8, 0, 1) && typeof w.kinds === "string" && /^[0-4]{0,40}$/.test(w.kinds) && num(w.site, 0, sites - 1) && typeof w.done === "boolean")
     && Array.isArray(a.song) && a.song.length >= 3 && a.song.length <= 12 && a.song.every((v) => Number.isInteger(v) && v >= 0 && v <= 9) && Array.isArray(a.diary) && a.diary.length <= DIARY && a.diary.every((d) => !!d && num(d.tick, 0, 1e9) && typeof d.text === "string" && d.text.length <= 160) && num(a.bond, 0, 1);
-  if (!ok || (a.plan && (!a.q[a.plan.s] || !a.k[a.plan.s]))) return null;
+  if (!ok) return null;
+  sortLinks(a);
   return a;
 }
 

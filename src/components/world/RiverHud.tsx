@@ -17,7 +17,8 @@ import {
   Ship,
   LockKeyhole,
 } from "lucide-react";
-import { BANKS } from "@/lib/river-path";
+import { RiverCombatHud } from "./RiverCombatHud";
+import { GUARDS, freed, BANKS } from "@/lib/river-path";
 import { setPlace } from "@/adventure/session";
 import type { Adventure } from "@/adventure/scene/game";
 import type { RiverJourney } from "@/lib/river";
@@ -78,8 +79,15 @@ export function RiverHud({ game, journey: j, press }: Props) {
         )}
       </div>
     );
+  const fight = j.fight;
+  if (fight?.frozen)
+    return (
+      <div className="adv-hud river-hud">
+        <RiverCombatHud game={game} fight={fight} />
+      </div>
+    );
   return (
-    <div className="adv-hud river-hud">
+    <div className="adv-hud river-hud" data-fight={!!fight}>
       <div className="river-toolbar">
         <button
           className="river-location"
@@ -112,6 +120,7 @@ export function RiverHud({ game, journey: j, press }: Props) {
           <MuteToggle />
         </div>
       </div>
+      {fight && <RiverCombatHud game={game} fight={fight} />}
       {j.map && <RiverMap game={game} journey={j} />}
       {stick ? (
         <div className="adv-stick" style={{ left: stick.x, top: stick.y }} aria-hidden>
@@ -127,9 +136,11 @@ export function RiverHud({ game, journey: j, press }: Props) {
           <Camera />
         </button>
         <button
-          className="adv-key is-glim"
+          className={"adv-key is-glim" + (fight?.phase === "open" ? " is-ready" : "")}
           {...press("glim")}
-          aria-label={j.atPin ? "Vis bindingen med Glimt" : "Send Glimt over elva"}
+          aria-label={
+            fight ? "Kast Glimt" : j.atPin ? "Vis bindingen med Glimt" : "Send Glimt over elva"
+          }
         >
           <Sparkles />
         </button>
@@ -143,6 +154,14 @@ export function RiverHud({ game, journey: j, press }: Props) {
             <>
               <b>Lillekongen</b> Så du det? Under vannet!
             </>
+          ) : j.hint === "serpent" ? (
+            <>
+              <b>Elveormen</b> Skjoldet mitt tar ett treff for deg.
+            </>
+          ) : j.hint === "spirit" ? (
+            <>
+              <b>Elveånden</b> Unngå angrepene. Kast Glimt når gullringen vises!
+            </>
           ) : j.hint === "path" ? (
             "Følg runesteinene til landsbyen!"
           ) : j.hint === "place" ? (
@@ -150,7 +169,11 @@ export function RiverHud({ game, journey: j, press }: Props) {
           ) : j.hint === "pin" ? (
             "Springeren kan ikke flytte. Da ville løperen gitt sjakk!"
           ) : j.hint === "gate" ? (
-            "Porten er bundet. Utforsk elva med kartet."
+            j.count === GUARDS.length ? (
+              "Fem lys! Alle vokterne er frie. Borgen åpner i neste kapittel."
+            ) : (
+              "Porten er bundet. Du har frigjort " + j.count + " av " + GUARDS.length + " voktere."
+            )
           ) : j.hint === "cave" ? (
             "Månegrotta · Følg krystallene mot lyset."
           ) : j.hint === "throw" ? (
@@ -195,6 +218,15 @@ function RiverMap({ game, journey: j }: Omit<Props, "press">) {
           <X size={20} />
         </button>
       </header>
+      <button
+        className="river-calm"
+        role="switch"
+        aria-checked={j.peaceful}
+        onClick={() => game.riverAction((v) => v.travelPeacefully(!v.peaceful))}
+      >
+        <span>Utforsk i fred</span>
+        <i />
+      </button>
       <div className="river-route">
         <svg viewBox="0 0 96 364" preserveAspectRatio="none" aria-hidden>
           <path
@@ -214,30 +246,74 @@ function RiverMap({ game, journey: j }: Omit<Props, "press">) {
         {BANKS.map(({ name }, i) => {
           const Icon = icons[i]!,
             visited = i <= j.furthest;
+          const opponent = GUARDS[i - 1];
+          const canPractice = opponent && freed(j.allies, i - 1) && !j.peaceful;
           return (
-            <button
-              key={name}
-              disabled={!visited}
-              onClick={() => game.riverMap(i)}
-              aria-current={i === j.bank ? "location" : undefined}
-            >
-              <span style={{ left: bends[i] }}>
-                <Icon size={18} />
-              </span>
-              <strong>{name}</strong>
-              {visited ? (
-                i === j.bank ? (
-                  <small>Her</small>
+            <div className="river-stop" key={name}>
+              <button
+                disabled={!visited}
+                onClick={() => game.riverMap(i)}
+                aria-current={i === j.bank ? "location" : undefined}
+              >
+                <span style={{ left: bends[i] }}>
+                  <Icon size={18} />
+                </span>
+                <strong>
+                  {name}
+                  {visited && GUARDS[i - 1] && (
+                    <small className="river-tag">
+                      {GUARDS[i - 1]!.name}
+                      {freed(j.allies, i - 1) ? " · fri" : ""}
+                    </small>
+                  )}
+                </strong>
+                {visited ? (
+                  i === j.bank ? (
+                    <small>Her</small>
+                  ) : (
+                    <ChevronRight size={16} />
+                  )
                 ) : (
-                  <ChevronRight size={16} />
-                )
-              ) : (
-                <LockKeyhole size={14} />
+                  <LockKeyhole size={14} />
+                )}
+              </button>
+              {canPractice && (
+                <button
+                  className="river-practice"
+                  aria-label={"Øv mot " + opponent.name}
+                  onClick={() => game.riverAction((v) => v.practice(i - 1))}
+                >
+                  Øv
+                </button>
               )}
-            </button>
+            </div>
           );
         })}
       </div>
+      {j.count > 0 && (
+        <label className="river-friend">
+          Reisefølge
+          <select
+            value={j.friend ?? -1}
+            onChange={(e) => {
+              const id = Number(e.currentTarget.value);
+              game.riverAction((v) => {
+                v.friend = GUARDS[id] && freed(v.allies, id) ? id : null;
+              });
+            }}
+          >
+            <option value={-1}>Bare Lillekongen</option>
+            {GUARDS.map(
+              (g, i) =>
+                freed(j.allies, i) && (
+                  <option value={i} key={g.name}>
+                    {g.name}
+                  </option>
+                ),
+            )}
+          </select>
+        </label>
+      )}
       <p>Velg et sted du har besøkt for å reise dit.</p>
     </dialog>
   );

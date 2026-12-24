@@ -1,6 +1,7 @@
 import * as T from "three";
 import { clamp, DURATION, PIER, RiverJourney, smooth } from "@/lib/river";
 import { LAST, riverFloor as H, riverX as X, blend, submerged } from "@/lib/river-path";
+import { combatScene } from "./river-combat";
 import { fieldMaterial } from "./river-craft";
 import { trail } from "./river-trail";
 import { harbour } from "./river-harbour";
@@ -118,6 +119,8 @@ export class RiverStage {
   private prevYaw = 0;
   private prevPitch = 0;
   private quiet = false;
+  private seals: ReturnType<typeof ruins>;
+  private combat: ReturnType<typeof combatScene>;
   private stones: (k: number) => void;
   private skiff: (t: number) => void;
   private eyes: (t: number) => void;
@@ -137,12 +140,13 @@ export class RiverStage {
     this.scene.add(moon);
     valley(this.scene, this.sky.clock);
     this.sky.mirrorShore();
+    this.combat = combatScene(this.scene);
     const material = fieldMaterial();
     this.stones = trail(this.scene, fieldMaterial(false));
     this.skiff = harbour(this.scene, material);
     this.eyes = wilds(this.scene, material);
     this.cave = grotto(this.scene, material);
-    ruins(this.scene, material);
+    this.seals = ruins(this.scene, material);
     this.lightning = storm(this.scene);
     this.scene.add(this.orb);
     buildPier(this.scene);
@@ -168,6 +172,7 @@ export class RiverStage {
     const below = submerged(d),
       gloom = blend(d, 106, 114) - blend(d, 124, 135);
     this.stones(trip.opening);
+    this.seals(trip.allies);
     this.skiff(clock);
     this.eyes(clock);
     this.cave(clock);
@@ -227,6 +232,7 @@ export class RiverStage {
     this.orb.intensity = 1.9 + (trip.showingPin ? 34 : 12) * k;
     glim.rotation.set(0, t * 2.1 + u * PI * 4, 0.12 * sin(t * 22));
     glim.scale.setScalar(1 + (trip.showingPin ? 1.45 : 0.45) * k);
+    this.combat(trip, glim, this.orb, clock);
     this.sky.lamp.value.copy(glim.position);
     const { beast, wake } = this.wake;
     beast.visible = wake.visible = onPier && glow > 0;
@@ -249,7 +255,10 @@ export class RiverStage {
     const follow = dist - active * (0.42 + 1.12 * below) + (narrow ? 5 : 1.05) * overlook;
     const bend = trip.reduced ? 0 : Math.atan2(X(d) - X(d - follow), follow) * 0.84;
     const angle = T.MathUtils.lerp(bend, Math.atan2(pinCenter.x - h.x, -pinCenter.z - d), overlook);
-    const turnYaw = yaw + angle;
+    const fight = trip.fight;
+    const turned = fight ? Math.atan2(X(fight.depth) - h.x, fight.depth - d) : angle;
+    const focusEnemy = fight?.phase === "intro" && !trip.reduced ? smooth(fight.elapsed / 0.72) : 1;
+    const turnYaw = yaw + T.MathUtils.lerp(angle, turned, focusEnemy);
     const back = d - follow * cos(turnYaw);
     const base = 2.79 + 0.48 * active + (narrow ? 2.25 : 0.52) * overlook;
     // Lift just enough to see down both ramps into the cave. At its lowest
@@ -260,7 +269,7 @@ export class RiverStage {
       camY = Math.max(camY, y + 1 + (H(d + (back - d) * fraction) - y - 0.36) / fraction);
     }
     const elev = Math.atan2(camY - y - 0.98, follow);
-    const pitchDown = elev - (0.176 + 0.025 * active) - pitch * 0.28;
+    const pitchDown = elev - (0.176 + 0.025 * active) - pitch * 0.28 + (fight ? 0.028 : 0);
     pos.set(h.x - follow * sin(turnYaw), camY, -back);
     aim.set(
       h.x + 13 * sin(turnYaw),

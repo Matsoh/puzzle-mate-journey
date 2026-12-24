@@ -1,5 +1,12 @@
 import * as T from "three";
-import { BINDING, riverFloor as H, riverX as X, riverWidth as W } from "@/lib/river-path";
+import {
+  GUARDS,
+  freed,
+  BINDING,
+  riverFloor as H,
+  riverX as X,
+  riverWidth as W,
+} from "@/lib/river-path";
 import { at, rng, knightGeometry } from "./kit";
 import { Craft, brass, ink, iron, gold, ice, violet, type Point } from "./river-craft";
 const { sin, cos, PI } = Math;
@@ -144,7 +151,32 @@ export function ruins(scene: T.Scene, mat: T.Material) {
   }
   b.ring(4, 10.59, -170.1, 1.12, 0.15, brass, 0.54, false, 26);
   b.gem(4, 10.59, -170.11, 0.89, 1.18, 0.36, 0x298fc2, 0.68, 1);
+  // One gem for each broken chain. Keep the boss door sealed.
+  const gems = new T.InstancedMesh(
+    new T.OctahedronGeometry(0.182),
+    new T.MeshBasicMaterial(),
+    GUARDS.length,
+  );
+  gems.name = "river-seals";
+  const colors = [0x72ff99, 0xe689ff, 0xffae4a, 0x73eeff, 0xff658b];
+  GUARDS.forEach((_, i) => {
+    const a = PI * 0.34 * (i - 2),
+      x = 4 + 1.12 * sin(a),
+      y = 10.59 + 1.12 * cos(a);
+    b.ring(x, y, -169.915, 0.216, 0.046, brass, 0.57);
+    gems.setMatrixAt(i, new T.Matrix4().makeScale(0.94, 1.25, 0.7).setPosition(x, y, -169.85));
+  });
+  scene.add(gems);
   b.mesh(scene, mat, true);
+  let last = -1;
+  return (mask: number) => {
+    if (mask === last) return;
+    last = mask;
+    GUARDS.forEach((_, i) =>
+      gems.setColorAt(i, new T.Color(freed(mask, i) ? colors[i]! : 0x332347)),
+    );
+    gems.instanceColor!.needsUpdate = true;
+  };
 }
 export function storm(scene: T.Scene) {
   const b = new Craft(rng(15469));

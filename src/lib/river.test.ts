@@ -123,6 +123,7 @@ describe("Reisen til Bindingselva", () => {
 
   it("hever runesteinene før helten kan gå helt til porten og tilbake", () => {
     const j = new RiverJourney(false, true);
+    j.travelPeacefully(true);
     tick(j, 60, { up: 1 });
     expect(j.hero.z).toBeGreaterThan(PIER.front);
     tick(j, 1, { glim: true });

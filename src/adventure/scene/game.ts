@@ -37,7 +37,9 @@ import {
   type Area,
 } from "../gaffelskogen";
 import { ALF_PLACES, alfRoad } from "../gaffelskogen";
-import { TICK_SECONDS, alfFooting, alfOf, alfView, greeted, newAlf, tick as alfTick, wake, type AlfState, type AlfView, type AlfWorld } from "../alf";
+import { TICK_SECONDS, alfFooting, alfOf, alfView, greeted, newAlf, shapeOf, tick as alfTick, wake, type AlfState, type AlfView, type AlfWorld } from "../alf";
+/** Det Alf drømmer om, som et lite tegn i tankebobla. */
+const DREAMS: Record<string, string> = { rest: "💤", eat: "⭐", roam: "👣", gather: "🔎", build: "🧱", sing: "🎵", greet: "👋" };
 import { AlfRig } from "./alf";
 import { Ground } from "../ground";
 import { Input } from "../input";
@@ -70,6 +72,8 @@ export type Port = {
   hasDock: () => boolean;
   discoverDock: () => void;
   lastBank: () => number;
+  riverAllies: () => number;
+  freeGuardian: (id: number) => void;
   discoverBank: (bank: number) => void;
   takeResult: () => LastResult | null;
   /** Alf (se ../alf.ts): det som er lagret om ham, lagring, og maten hans – mynter vunnet ved brettet i alt. */
@@ -295,6 +299,7 @@ export class Adventure {
       this.port.reduced,
       shortcut && this.port.hasDock(),
       this.port.lastBank(),
+      this.port.riverAllies(),
     );
     this.place({ x: 0, y: LEVELS.top, z: -70.5, face: Math.PI, yaw: 0 });
     this.body.rest = false;
@@ -332,9 +337,15 @@ export class Adventure {
     this.gl.domElement.focus({ preventScroll: true });
     this.emit();
   }
+  riverAction(action: (j: RiverJourney) => void) {
+    if (!this.journey?.landed) return;
+    action(this.journey);
+    this.input.reset();
+    this.emit();
+  }
   riverMap(stop?: number) {
     const j = this.journey;
-    if (!j?.landed) return;
+    if (!j?.landed || j.fight?.frozen) return;
     if (stop !== undefined && j.map) j.visit(stop);
     else j.map = !j.map;
     this.input.reset();
@@ -343,16 +354,22 @@ export class Adventure {
   private stepJourney(j: RiverJourney, dt: number) {
     if (j.map) return;
     const reached = j.furthest;
+    const fight = j.fight, phase = fight?.phase;
+    const allies = j.allies;
+    fight?.trial?.clock(performance.now());
     const previous = j.chapter,
       lit = j.glow;
     j.step(dt, this.input.read(dt));
-    this.t += dt;
+    if (!j.fight?.frozen) this.t += dt;
+    if (j.fight?.phase === "cast" && phase !== "cast") sfx.glim();
+    if (j.fight?.frozen && phase !== j.fight.phase) this.input.reset();
+    if (j.allies !== allies && j.fight) this.port.freeGuardian(j.fight.id);
     if (j.chapter !== previous) {
       this.input.reset();
       if (j.chapter === "cross") sfx.glim();
     }
     if (j.furthest > reached) this.port.discoverBank(j.furthest);
-    const key = j.chapter + (j.landed ? j.location + (j.hint ?? "") : "");
+    const key = j.chapter + (j.landed ? j.location + (j.hint ?? "") + (j.fight?.key ?? "") : "");
     if (this.journeyKey !== key) {
       this.journeyKey = key;
       this.emit();
@@ -627,12 +644,13 @@ export class Adventure {
     this.raf = requestAnimationFrame(this.frame);
     // While the board is up the scene is still. Keep the wall clock alive
     // without rendering the entire forest at the display refresh rate.
-    if (this.battle?.frozen && now - this.last < 100) return;
+    const frozen = this.battle?.frozen || this.journey?.fight?.frozen || this.journey?.map;
+    if (frozen && now - this.last < 100) return;
     const real = (now - this.last) / 1000; this.last = now;
     this.step(Math.min(this.journey && !this.journey.landed ? 0.16 : 0.05, Math.max(0.001, real)));
     this.draw();
     // Går det tregt i to sekunder, senkes kvaliteten ett hakk – flyt er viktigere enn pynt.
-    if (!this.battle?.frozen && real < 0.4) {
+    if (!frozen && real < 0.4) {
       this.frames++;
       this.slow += real;
       if (this.frames >= 110) {
@@ -737,11 +755,12 @@ export class Adventure {
   private fence: { gate: string; until: number } | null = null; private fenceFx = 0;
 
   // ─── Alf: eksperimentet som lever her ─────────────────────────────────────
-  private alf!: AlfState; private alfRig!: AlfRig; private alfWorld!: AlfWorld; private alfClock = 0; private alfSave = 30; private alfDirty = false;
+  private alf!: AlfState; private alfRig!: AlfRig; private alfWorld!: AlfWorld; private alfClock = 0; private alfSave = 30; private alfDirty = false; private alfTag!: HTMLDivElement; private alfDream: { text: string; until: number } | null = null;
   private bornAlf() {
     const foot = alfFooting(this.ground), now = Date.now();
     this.alfWorld = { food: 0, areas: 1, home: ALF_PLACES.home, hubs: ALF_PLACES.hubs.map((i) => PATH[i]!), sites: ALF_PLACES.sites, road: alfRoad, walkable: foot.walkable, areaOf: (x, z) => AREAS.indexOf(areaAt(x, z)), hero: null, night: false };
     this.alfRig = new AlfRig(foot.height, ALF_PLACES.sites); this.scene.add(this.alfRig.group, this.alfRig.works);
+    this.alfTag = document.createElement("div"); this.alfTag.className = "adv-tag"; this.alfTag.hidden = true; this.tags.append(this.alfTag);
     this.alfSee();
     const raw = this.port.alf(), stored = raw ? alfOf(structuredClone(raw), ALF_PLACES.sites.length) : null;
     this.alf = stored ?? newAlf(now % 2147483647, this.alfWorld, now);
@@ -755,7 +774,7 @@ export class Adventure {
     const rig = this.alfRig, h = this.hero; this.alfClock += dt;
     if (this.alfClock >= TICK_SECONDS) {
       this.alfClock = 0; this.alfSee();
-      const near = Math.hypot(h.x - rig.x, h.z - rig.z) < 30; let big = false;
+      const near = Math.hypot(h.x - rig.x, h.z - rig.z) < 30; let big = false, shape = "";
       for (const e of alfTick(this.alf, this.alfWorld)) {
         if (e.type === "berries") this.fx.burst(Math.min(18, 6 + e.n * 2), rig.x, rig.head + 0.6, rig.z, 2.4, { kind: 2, color: 0xffd24a, size: 0.34, life: 1, gravity: 3 });
         if (e.type === "eat" && near) { sfx.pop(); this.fx.burst(5, rig.x, rig.head, rig.z, 1.4, { kind: 2, color: 0xffe07a, size: 0.26, life: 0.5 }); }
@@ -763,12 +782,16 @@ export class Adventure {
         if (e.type === "sing") { if (near) sfx.alf(e.notes); for (let i = 0; i < 4; i++) this.fx.add({ x: rig.x + (Math.random() - 0.5) * 0.6, y: rig.head + 0.2 + i * 0.18, z: rig.z, vy: 0.9, vx: (Math.random() - 0.5) * 0.5, kind: 2, color: e.kept ? 0x9ff5ff : 0xd8c9ff, size: 0.24, life: 1.2, drag: 0.4 }); }
         if (e.type === "greet") { rig.hop(); if (near) sfx.pop(); }
         if (e.type === "cocoon") { big = true; this.fx.burst(22, rig.x, rig.y + 0.7, rig.z, 2.4, { kind: 0, color: 0xfff1cf, size: 0.4, life: 0.9, drag: 1.2 }); }
-        if (e.type === "stage") { big = true; this.fx.burst(46, rig.x, rig.y + 0.9, rig.z, 4.2, { kind: 2, color: 0xffe07a, size: 0.42, life: 1.2 }); if (near) sfx.gold(); if (!this.hud.cinema) this.title("Alf har forvandlet seg", this.alf.diary.at(-1)?.text.split(". ").at(-1) ?? "", 5); }
+        if (e.type === "stage") { big = true; this.fx.burst(46, rig.x, rig.y + 0.9, rig.z, 4.2, { kind: 2, color: 0xffe07a, size: 0.42, life: 1.2 }); if (near) sfx.gold(); shape = shapeOf(e.gene); }
+        if (e.type === "brain" && !this.hud.cinema) this.title("Alf har forvandlet seg", `Han har fått ${shape || "en ny kropp"} – og ${e.grew} nye nerveceller.`, 6);
+        if (e.type === "dream" && near) this.alfDream = { text: `💭 ${DREAMS[e.act] ?? ""}`, until: this.t + 2.4 };
         if (e.type === "work") { big = true; if (!this.hud.cinema) this.title("Alf har bygget noe", "Ingen vet hva det er. Ikke han heller.", 5); }
       }
       this.alfDirty = true; if (big) this.keepAlf();
     }
     rig.update(this.alf, this.t, dt);
+    // Tankebobla når han drømmer.
+    const dreamt = this.alfDream; if (dreamt && this.t < dreamt.until && this.alf.doing === "rest") this.pin(this.alfTag, rig.x, rig.head + 0.55, rig.z, 30, dreamt.text, "adv-tag adv-tag--say"); else this.alfTag.hidden = true;
     this.alfSave -= dt; if (this.alfDirty && this.alfSave <= 0) this.keepAlf();
   }
   closeAlf() { this.set({ alf: null }); }

@@ -60,3 +60,53 @@ export const riverWidth = (d: number) =>
   3.35 * blend(d, 126, 132) -
   3.1 * blend(d, 147, 153) +
   1.4 * blend(d, 161, 168);
+
+// One stable bit per guardian. The encounter starts a little beyond the map stop.
+export const GUARDS = [
+  {
+    name: "Myrtrollet",
+    start: 19,
+    health: 2,
+    spell: "Myrstein",
+    line: "Jeg prøver å slippe steinen. Lenken vil ikke!",
+    thanks: "Det er lenge siden jeg kunne åpne hånda. Kan jeg bli med deg?",
+  },
+  {
+    name: "Skyggespinneren",
+    start: 39,
+    health: 2,
+    spell: "Skyggenett",
+    line: "Ikke trå i nettet. Jeg styrer det ikke lenger!",
+    thanks: "Fri igjen! Skal jeg spinne et sikkerhetsnett for deg?",
+  },
+  {
+    name: "Nattflygeren",
+    start: 62,
+    health: 2,
+    spell: "Vingeslag",
+    line: "Når jeg slår med vingene, må du hoppe!",
+    thanks: "Nå kan jeg fly hvor jeg vil. Jeg vil helst fly med deg.",
+  },
+  {
+    name: "Tåkeulven",
+    start: 113,
+    health: 3,
+    spell: "Tåkeklo",
+    line: "Følg sporene. De viser hvor klørne treffer.",
+    thanks: "Du så meg gjennom tåka! Vil du ha en ulv i flokken?",
+  },
+  {
+    name: "Den falne ridderen",
+    start: 144,
+    health: 3,
+    spell: "Sverdhugg",
+    line: "Bryt lenkene før sverdet mitt treffer deg!",
+    thanks: "Forbannelsen er brutt. Skal vi gå til borgen sammen?",
+  },
+] as const;
+export const freed = (mask: number, id: number) => (mask & (1 << id)) !== 0;
+export const savedGuards = (mask: unknown, bank: number) => {
+  if (typeof mask !== "number" || !Number.isInteger(mask) || mask < 0 || mask >= 1 << GUARDS.length)
+    return 0;
+  return mask & ((1 << Math.min(bank, GUARDS.length)) - 1);
+};

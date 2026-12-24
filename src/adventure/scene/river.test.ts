@@ -84,3 +84,28 @@ it("holder spilleren synlig over terrenget og viser bindingen i begge skjermretn
     stage.dispose();
   }
 });
+
+it("tenner bare krystallene til frigjorte voktere, også etter ny innlasting", () => {
+  const stage = new RiverStage();
+  try {
+    const gems = stage.scene.getObjectByName("river-seals") as T.InstancedMesh;
+    const trip = new RiverJourney(false, true, 6, 0b10101);
+    trip.visit(6);
+    stage.step(
+      trip,
+      new T.PerspectiveCamera(52, 1.6, 0.12, 900),
+      { group: new T.Group(), update: () => {} } as unknown as HeroRig,
+      new T.Group(),
+      1 / 30,
+      {} as HeroLook,
+    );
+    expect(gems.count).toBe(5);
+    const colour = new T.Color();
+    for (let i = 0; i < 5; i++) {
+      gems.getColorAt(i, colour);
+      expect(colour.getHex() !== 0x332347).toBe(i % 2 === 0);
+    }
+  } finally {
+    stage.dispose();
+  }
+});

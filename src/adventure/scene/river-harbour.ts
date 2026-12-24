@@ -117,13 +117,13 @@ export function harbour(scene: T.Scene, mat: T.Material) {
     if (j % 5 === 0) for (const k of [-1, 1]) b.round(x, 0.31, -23.3 + k, 0.083, 0.14, 1.5, oak);
   }
   for (const x of [1.87, 10.66]) {
-    b.round(x, 2.74, -23, 0.116, 0.18, 4.7, oak);
-    b.round(x, 4.8, -23, 0.17, 0.17, 0.26, brass);
-    b.lamp(x, 5.38, -23, gold, 1.37);
+    b.round(x, 3.71, -23, 0.116, 0.18, 6.64, oak);
+    b.round(x, 6.74, -23, 0.17, 0.17, 0.26, brass);
+    b.lamp(x, 7.32, -23, gold, 1.37);
   }
   const line = (t: number, k: number): Point => [
     1.87 + 8.79 * t,
-    4.74 - 0.94 * sin(t * PI) - k,
+    6.68 - 0.94 * sin(t * PI) - k,
     -23 + 0.14 * sin(t * 8),
   ];
   b.line([line(0, 0), line(0.5, 0), line(1, 0)], 0.049, ink);

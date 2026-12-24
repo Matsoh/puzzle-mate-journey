@@ -1,4 +1,4 @@
-import { BANKS } from "./river-path";
+import { BANKS, savedGuards } from "./river-path";
 // Eventyret – «Veien til 2000»: seks verdener, monstre å slå i sjakk, gåter å løse, en minisjef i
 // enden av hver verden og Kong Magnus (2000) i den siste. Ren logikk; testet i adventure.test.ts.
 //
@@ -132,6 +132,7 @@ export type AdventureState = {
   kingPhase?: 2 | 3;
   riverDock?: boolean;
   riverBank?: number;
+  riverAllies?: number;
   /** The outfit he wears in the adventure. */
   wear?: OutfitId | null;
 };
@@ -173,6 +174,8 @@ export function adventureOf(p: { adventure?: AdventureState | undefined }): Adve
       a.riverBank < BANKS.length
     )
       out.riverBank = a.riverBank;
+    const allies = savedGuards(a.riverAllies, out.riverBank ?? 0);
+    if (allies) out.riverAllies = allies;
   }
   if (OUTFITS.some((o) => o.id === a.wear) && canWear(out, a.wear!)) out.wear = a.wear!;
   return out;

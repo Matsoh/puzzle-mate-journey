@@ -7,7 +7,7 @@ import {
   clamp,
   smooth,
 } from "@/lib/river-path";
-import { at, rng } from "./kit";
+import { at, merge, rng } from "./kit";
 import { Craft, brass, ink, gold, ice, oak, iron, type Point } from "./river-craft";
 
 const { sin } = Math;
@@ -115,7 +115,7 @@ function trailSection(b: Craft, from: number, to: number) {
 }
 export function trail(scene: T.Scene, mat: T.Material) {
   const b = new Craft(rng(981));
-  const stones: T.Mesh[] = [];
+  const stones: T.BufferGeometry[] = [];
   for (let j = 0; j < 12; j++) {
     const d = 1.6 + (j + 0.5) * (12.4 / 12);
     strip(b, d - 0.51, d + 0.51, -1, 1, 0, 0.41, 0x455477);
@@ -140,8 +140,16 @@ export function trail(scene: T.Scene, mat: T.Material) {
         1.1,
       );
     }
-    stones.push(b.mesh(scene, mat));
+    stones.push(b.geometry());
   }
+  // All twelve stones move once. Upload one strip during the reveal and
+  // leave the vertex buffer untouched for the rest of the journey.
+  const spans = stones.map((g) => g.getAttribute("position").count);
+  const bridge = new T.Mesh(merge(stones), mat);
+  scene.add(bridge);
+  const vertices = bridge.geometry.getAttribute("position"),
+    rest = vertices.clone();
+  let last = -1;
   for (const [a, z] of [
     [14, 31],
     [31, 56],
@@ -203,10 +211,14 @@ export function trail(scene: T.Scene, mat: T.Material) {
     b.mesh(scene, mat);
   }
   return (v: number) => {
-    stones.forEach((m, i) => {
-      const k = smooth(clamp(v * 1.95 - i * 0.085));
-      m.visible = k > 0;
-      m.position.y = -1.9 * (1 - k);
+    if (last === v) return;
+    last = v;
+    bridge.visible = v > 0;
+    let n = 0;
+    spans.forEach((count, i) => {
+      const shift = -1.9 * (1 - smooth(clamp(v * 1.95 - i * 0.085)));
+      for (let j = 0; j < count; j++, n++) vertices.setY(n, rest.getY(n) + shift);
     });
+    vertices.needsUpdate = true;
   };
 }

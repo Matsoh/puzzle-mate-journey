@@ -2,7 +2,20 @@
 // only unlocks travel, with no effect on Elo or chess progression.
 import { adventureOf, type AdventureState } from "./adventure";
 
-import { BANKS, LAST, PIER, bankAt, riverX, riverWidth, clamp, smooth } from "./river-path";
+import { RiverFight } from "./river-guards";
+import {
+  GUARDS,
+  freed,
+  savedGuards,
+  BANKS,
+  LAST,
+  PIER,
+  bankAt,
+  riverX,
+  riverWidth,
+  clamp,
+  smooth,
+} from "./river-path";
 export { PIER, clamp, smooth } from "./river-path";
 
 export function discoverBank<T extends { adventure?: AdventureState | undefined }>(
@@ -13,6 +26,16 @@ export function discoverBank<T extends { adventure?: AdventureState | undefined 
   if (!a.riverDock || !Number.isInteger(bank) || bank <= (a.riverBank ?? 0) || bank >= BANKS.length)
     return p;
   return { ...p, adventure: { ...a, riverBank: bank } };
+}
+
+export function freeGuardian<T extends { adventure?: AdventureState | undefined }>(
+  p: T,
+  id: number,
+): T {
+  const a = adventureOf(p);
+  if (!Number.isInteger(id) || !GUARDS[id] || !a.riverDock) return p;
+  const mask = savedGuards((a.riverAllies ?? 0) | (1 << id), a.riverBank ?? 0);
+  return mask && mask !== a.riverAllies ? { ...p, adventure: { ...a, riverAllies: mask } } : p;
 }
 
 export const riverOpen = (world: number) => world > 1;
@@ -62,6 +85,57 @@ export class RiverJourney {
   private reveal = -1;
   private entered = 0;
   map = false;
+  peaceful = false;
+  fight: RiverFight | null = null;
+  friend: number | null = null;
+  blessing = false;
+  private metSerpent = false;
+  private tries = Array<number>(GUARDS.length).fill(0);
+  private startGuard(id: number) {
+    const count = this.tries[id]!;
+    this.tries[id] = count + 1;
+    this.fight = new RiverFight(
+      id,
+      this.blessing,
+      id + count * GUARDS.length,
+      freed(this.allies, id),
+    );
+    this.blessing = false;
+    this.pitch = this.yaw = this.glow = 0;
+  }
+  get count() {
+    return GUARDS.filter((_, i) => freed(this.allies, i)).length;
+  }
+  travelPeacefully(on: boolean) {
+    if (this.fight?.phase === "trial") return;
+    this.peaceful = on;
+    if (on) this.fight = null;
+  }
+  practice(id: number) {
+    const guard = GUARDS[id];
+    if (!this.map || this.peaceful || !guard || !freed(this.allies, id) || this.fight?.frozen)
+      return;
+    this.arrive(guard.start);
+    this.startGuard(id);
+  }
+  retry() {
+    if (this.fight?.phase !== "lost") return;
+    const { id, guard } = this.fight;
+    this.arrive(guard.start);
+    this.startGuard(id);
+  }
+  finish(together: boolean) {
+    if (this.fight?.phase !== "free") return;
+    if (together) this.friend = this.fight.id;
+    this.fight = null;
+  }
+  private arrive(d: number) {
+    this.hero = { x: riverX(d), z: -d, y: 0, vx: 0, vy: 0, vz: 0, face: Math.PI };
+    this.yaw = this.pitch = this.glow = this.sighting = this.pinUntil = 0;
+    this.entered = this.elapsed;
+    this.map = false;
+    this.fight = null;
+  }
   get depth() {
     return -this.hero.z;
   }
@@ -82,16 +156,22 @@ export class RiverJourney {
     return this.furthest + 1;
   }
   visit(i: number) {
-    if (!this.landed || !Number.isInteger(i) || i < 0 || i > this.furthest) return;
+    if (
+      this.fight?.phase === "trial" ||
+      !this.landed ||
+      !Number.isInteger(i) ||
+      i < 0 ||
+      i > this.furthest
+    )
+      return;
     const stop = BANKS[i];
     if (!stop) return;
-    const d = stop.land;
-    this.hero = { x: riverX(d), z: -d, y: 0, vx: 0, vy: 0, vz: 0, face: Math.PI };
-    this.yaw = this.pitch = this.glow = this.sighting = this.pinUntil = 0;
-    this.entered = this.elapsed;
-    this.map = false;
+    this.arrive(stop.land);
   }
   get hint() {
+    if (this.fight) return null;
+    if (this.blessing && this.depth >= 89 && this.depth < 102) return "serpent";
+    if (!this.peaceful && this.depth > 4 && this.depth < 14) return "spirit";
     if (this.sighting > 0 && this.glow < 2) return "wake";
     if (this.showingPin && this.atPin) return "pin";
     if (this.glow > 0) return null;
@@ -108,6 +188,7 @@ export class RiverJourney {
     readonly reduced = false,
     shortcut = false,
     public furthest = 0,
+    public allies = 0,
   ) {
     this.chapter = shortcut ? "dock" : "little";
   }
@@ -141,7 +222,7 @@ export class RiverJourney {
     this.elapsed = 0;
   }
   step(dt: number, f: Frame) {
-    if (this.map) return;
+    if (this.map || this.fight?.frozen) return;
     this.elapsed += dt;
     this.time += dt;
     if (this.chapter !== "dock") {
@@ -153,13 +234,14 @@ export class RiverJourney {
         this.advance();
       return;
     }
-    if (f.recenter) this.yaw = this.pitch = 0;
+    const fight = this.fight;
+    if (f.recenter || fight) this.yaw = this.pitch = 0;
     this.yaw = clamp(
-      this.yaw + f.lookX,
+      fight ? 0 : this.yaw + f.lookX,
       this.opening === 1 ? -Math.PI : -1.19,
       this.opening === 1 ? Math.PI : 1.19,
     );
-    this.pitch = clamp(this.pitch + f.lookY, -0.32, 0.38);
+    this.pitch = clamp(fight ? 0 : this.pitch + f.lookY, -0.32, 0.38);
     const h = this.hero,
       s = Math.sin(this.yaw),
       c = Math.cos(this.yaw);
@@ -171,8 +253,8 @@ export class RiverJourney {
     // The banks guide forward travel around bends. Side input still crosses the full path.
     const advance = clamp(
       d + dt * speed * forward,
-      0.44 - PIER.rear,
-      this.opening === 1 ? LAST : -PIER.front - 0.44,
+      fight ? fight.guard.start - 1 : 0.44 - PIER.rear,
+      fight ? fight.guard.start + 2.6 : this.opening === 1 ? LAST : -PIER.front - 0.44,
     );
     const half = riverWidth(advance) - 0.54,
       mid = riverX(advance);
@@ -180,7 +262,9 @@ export class RiverJourney {
       z = -advance;
     h.vx = (x - h.x) / dt;
     h.vz = (z - h.z) / dt;
-    if (Math.hypot(h.vx, h.vz) > 0.1) h.face = Math.atan2(h.vx, h.vz);
+    if (fight && (f.glim || f.act || Math.hypot(h.vx, h.vz) < 0.1)) {
+      h.face = Math.atan2(riverX(fight.depth) - x, advance - fight.depth);
+    } else if (Math.hypot(h.vx, h.vz) > 0.1) h.face = Math.atan2(h.vx, h.vz);
     if (f.jump && !h.y) h.vy = 8.4;
     h.vy -= dt * 23;
     h.y = Math.max(0, h.y + h.vy * dt);
@@ -193,6 +277,23 @@ export class RiverJourney {
     }
     this.glow = Math.max(0, this.glow - dt);
     this.sighting = Math.max(0, this.sighting - dt);
+    if (fight) {
+      fight.step(dt, h, f.glim || f.act);
+      if (!fight.hp && fight.frozen) this.allies |= 1 << fight.id;
+      return;
+    }
+    if (!this.peaceful) {
+      if (!this.metSerpent && advance >= 89 && advance < 102) {
+        this.blessing = this.metSerpent = true;
+      }
+      const id = GUARDS.findIndex(
+        (g, i) => !freed(this.allies, i) && advance >= g.start && advance < g.start + 2.6,
+      );
+      if (id >= 0) {
+        this.startGuard(id);
+        return;
+      }
+    }
     if ((f.glim || f.act) && !this.glow) {
       this.glow = 2.6;
       this.pinUntil = this.atPin ? this.elapsed + 5 : 0;
