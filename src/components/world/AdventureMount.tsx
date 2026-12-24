@@ -3,11 +3,13 @@ import { Camera, Compass, Hand, House, Map as MapIcon, Menu, Shirt, Sparkles, Ro
 import type { Adventure, Hud } from "@/adventure/scene/game";
 import { GOLD } from "@/adventure/gaffelskogen";
 import { lastSpot, rememberSpot, setPlace, takeResult, takeWish } from "@/adventure/session";
+import { KingHud } from "./KingHud";
+import { KING, kingVictory, savePhase } from "@/lib/king";
 import { MuteToggle } from "@/components/AppHeader";
 import { sfx } from "@/adventure/sound";
 import { adventureOf, adventureView, findsIn, withFind } from "@/lib/adventure";
 import { heroFigures, monsterFigure } from "@/lib/monster-store";
-import { getProgress, updateProgress, useProgress } from "@/lib/progress";
+import { getProgress, updateProgress, useProgress, today } from "@/lib/progress";
 import { villageHeroOf, villageKit, withVillageHero } from "@/lib/village";
 import { SLOTS, buy, has, itemOf, itemsIn, lookCode, lookOf, needText, wear, type Item, type Look, type Slot } from "@/lib/wardrobe";
 import { currentPals, reportOwn, usePals, wave } from "@/lib/world-pals-store";
@@ -52,6 +54,9 @@ export function AdventureMount({ active, act, open, onFail }: { active: boolean;
           act: (id) => { if (alive) actRef.current(id); },
           me: (s) => { if (alive) reportOwn({ ...s, look: lookCode(lookOf(getProgress())) }); },
           pals: () => currentPals(),
+            phase: () => adventureOf(getProgress()).kingPhase ?? 1,
+            checkpoint: (phase) => updateProgress((p) => savePhase(p, phase)),
+            victory: () => updateProgress((p) => kingVictory(p, today())),
           takeResult,
           reduced: matchMedia("(prefers-reduced-motion: reduce)").matches,
         }, heroes, lastSpot());
@@ -72,7 +77,13 @@ export function AdventureMount({ active, act, open, onFail }: { active: boolean;
   useEffect(() => { if (game && active) game.sync(); }, [game, active, p.adventure, p.villageHero, p.avatar, p.village]);
   // Arket er lukket igjen: kameraet slipper skapningen.
   const was = useRef<string | null>(null);
-  useEffect(() => { if (was.current && !open) game?.release(); was.current = open; }, [open, game]);
+  useEffect(() => {
+    if (was.current && !open) {
+      game?.release();
+      if (was.current === KING && takeWish() === "king") game?.startKing();
+    }
+    was.current = open;
+  }, [open, game]);
   useEffect(() => { const f = () => { if (game && active) game.pause(document.visibilityState !== "visible"); }; document.addEventListener("visibilitychange", f); return () => document.removeEventListener("visibilitychange", f); }, [game, active]);
 
   return (
@@ -88,7 +99,6 @@ function AdventureHud({ game, busy, trying }: { game: Adventure; busy: boolean; 
   useSyncExternalStore(game.subscribe, game.snapshot, () => 0);
   const p = useProgress();
   const hud: Hud = game.hud;
-  const v = adventureView(p, p.rating);
   const [menu, setMenu] = useState(false);
   const [ward, setWard] = useState(() => takeWish() === "wardrobe");
   const pals = usePals().filter((x) => x.zone === 0);
@@ -97,14 +107,44 @@ function AdventureHud({ game, busy, trying }: { game: Adventure; busy: boolean; 
     onPointerDown: (e: RPointer<HTMLButtonElement>) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); game.input.button(name, true); },
     onPointerUp: () => game.input.button(name, false), onPointerCancel: () => game.input.button(name, false),
   });
+  if (game.battle) return <KingHud game={game} fight={game.battle} press={press} />;
+  const v = adventureView(p, p.rating);
+  const forest = v.worlds[0]!;
   const quiet = hud.cinema || busy || ward, step = v.toNext ? 100 - v.toNext : 100;
   return (
     <div className={`adv-hud${quiet ? " is-quiet" : ""}`}>
       <div className="adv-hud__top">
         <div className="adv-card" data-testid="adv-card">
-          <p className="adv-card__place">{v.name}<span>{hud.area}</span></p>
-          <p className="adv-card__row"><b title="Sjakkstjerner">★ {v.stars}/{v.starsTotal}</b><b className="is-bell" title="Blåklokker">❀ {hud.bells}/40</b><b className="is-gold" title="Gullspringere">♞ {hud.gold}/{GOLD.length}</b></p>
-          <div className="adv-card__elo"><strong>{v.elo}</strong><span className="adv-bar" aria-hidden><i style={{ width: `${step}%` }} /></span><small>{v.bossAwake ? `${v.bossName} er våken!` : v.toNext ? `${v.toNext} mynter til +5` : `Mål ${v.goal}`}</small></div>
+          <p className="adv-card__place">
+            {forest.name}
+            <span>{hud.area}</span>
+          </p>
+          <p className="adv-card__row">
+            <b title="Sjakkstjerner">
+              ★ {forest.stars}/{forest.starsTotal}
+            </b>
+            <b className="is-bell" title="Blåklokker">
+              ❀ {hud.bells}/40
+            </b>
+            <b className="is-gold" title="Gullspringere">
+              ♞ {hud.gold}/{GOLD.length}
+            </b>
+          </p>
+          <div className="adv-card__elo">
+            <strong>{v.elo}</strong>
+            <span className="adv-bar" aria-hidden>
+              <i style={{ width: `${step}%` }} />
+            </span>
+            <small>
+              {forest.state === "done"
+                ? "Soppkongen er slått!"
+                : v.bossAwake
+                  ? `${v.bossName} er våken!`
+                  : v.toNext
+                    ? `${v.toNext} mynter til +5`
+                    : `Mål ${v.goal}`}
+            </small>
+          </div>
         </div>
         <div className="adv-hud__side">
           {pals.length > 0 && <button type="button" className="adv-round" onClick={() => { wave(); game.wave(); }} aria-label="Vink til vennene dine"><Hand /></button>}

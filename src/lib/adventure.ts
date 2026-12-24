@@ -95,7 +95,18 @@ export const WORLDS: WorldDef[] = [
       M("w1:gorm", "orc", "Grønn-Gorm", "Skoggoblin", 1510, 200, "Slår hardt og ofrer gjerne", "GORM OFRER! Gorm tenker etterpå!", "Gorm burde tenkt først.", "Gorm sacrifices for attack. Stay calm: take the piece, defend, and you are simply winning."),
       P("w1:skog", "Vims og skogens store gåte", 1800, 130, ["fork", "pin", "mateIn2", "skewer", "discoveredAttack"], "Fem blandede oppgaver – alt skogen har lært deg", "Nå vet du ikke hva du leter etter. Akkurat som i et ekte parti.", "Mixed bag, like a real game. Checks, captures, threats – in that order."),
     ],
-    boss: B("w1:boss", "mushking", "Soppkongen", "Minisjef i Gaffelskogen", 1540, 300, "Spiller solid og straffer hver brikke som henger", "Så det er du som har slått hele skogen min. Da får du prøve deg mot kongen.", "Skogen er din. Brua til Bindingselva er åpen.", "The Mushroom King punishes loose pieces. Play slow and safe: every piece protected, every move checked."),
+    boss: B(
+      "w1:boss",
+      "mushking",
+      "Soppkongen",
+      "Minisjef i Gaffelskogen",
+      1540,
+      300,
+      "Spiller solid og straffer hver brikke som henger",
+      "Så det er du som har slått hele skogen min. Da får du prøve deg mot kongen.",
+      "Skogen er din. Bindingselva åpner snart.",
+      "The Mushroom King punishes loose pieces. Play slow and safe: every piece protected, every move checked.",
+    ),
   },
   { n: 2, name: "Bindingselva", from: 1580, to: 1660, motto: "Hvert trekk har en grunn.", lesson: "Bindinger, fribønder og forsvar", scene: null, stations: [], boss: B("w2:boss", null, "Elvetrollet", "Minisjef i Bindingselva", 1620, 320, "Binder brikkene dine fast", "…", "…", "…") },
   { n: 3, name: "Kongeveien", from: 1660, to: 1750, motto: "Aktiv konge i sluttspillet.", lesson: "Bondesluttspill og stille trekk", scene: null, stations: [], boss: B("w3:boss", null, "Veikongen", "Minisjef på Kongeveien", 1710, 340, "Vinner sluttspill", "…", "…", "…") },
@@ -116,6 +127,8 @@ export type AdventureState = {
   day?: { day: string; rematches: number };
   /** Treasures found while exploring (`w1:bell:3`, `w1:gold:giant`) → 1. They give outfits, never coins or Elo. */
   finds?: Record<string, number>;
+  /** Reached by clearing full phases, never by losing a duel. */
+  kingPhase?: 2 | 3;
   /** The outfit he wears in the adventure. */
   wear?: OutfitId | null;
 };
@@ -146,6 +159,8 @@ export function adventureOf(p: { adventure?: AdventureState | undefined }): Adve
   const finds: Record<string, number> = {};
   if (a.finds && typeof a.finds === "object") for (const k of Object.keys(a.finds)) if (isFind(k)) finds[k] = 1;
   const out: AdventureState = { v: 1, world, coins, cleared, ...(day ? { day } : {}), ...(Object.keys(finds).length ? { finds } : {}) };
+  if (world === 1 && (a.kingPhase === 2 || a.kingPhase === 3) && bossAwake(out))
+    out.kingPhase = a.kingPhase;
   if (OUTFITS.some((o) => o.id === a.wear) && canWear(out, a.wear!)) out.wear = a.wear!;
   return out;
 }
@@ -256,7 +271,11 @@ export function gameResult<T extends Holder>(p: T, stationId: string, outcome: G
   a = { ...a, cleared: { ...a.cleared, [stationId]: (a.cleared[stationId] ?? 0) + 1 } };
   let openedWorld: number | null = null;
   // The boss falls: on to the next world. The counter starts again there, and the boss's own purse is the first coins in it.
-  if (first && s.def.kind === "boss" && s.world.n === a.world) { a = { ...a, world: a.world + 1, coins: 0 }; openedWorld = a.world; }
+  if (first && s.def.kind === "boss" && s.world.n === a.world) {
+    delete a.kingPhase;
+    a = { ...a, world: a.world + 1, coins: 0 };
+    openedWorld = a.world;
+  }
   const next = withChessCoins({ ...p, adventure: a }, coins);
   return { p: next, reward: { coins, first, openedWorld, eloBefore, eloAfter: eloOf(adventureOf(next)) } };
 }

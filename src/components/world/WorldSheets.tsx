@@ -10,6 +10,7 @@ import { AvatarImage } from "@/components/PlayerAvatar";
 import { askFor, getPlace, setPlace } from "@/adventure/session";
 import { ADV_PREFIX, PUZZLE_PASS, PUZZLE_SET, REMATCH_COINS, adventureOf, bossAwake, ceilingOf, eloOf, playElo, stationOf, stationState } from "@/lib/adventure";
 import type { PartKey } from "@/lib/avatar";
+import { KING, startingHealth } from "@/lib/king";
 import { monsterPortrait } from "@/lib/monsters";
 import { TIME_CONTROLS, createChallenge, onlineAvailable, type TimeControlId } from "@/lib/online";
 import { refreshOnline, useOnline } from "@/lib/online-store";
@@ -221,24 +222,97 @@ function AdventureSheet({ id, onClose, onPlay, onSolve }: { id: string; onClose:
   const done = state === "done";
   const boss = def.kind === "boss";
   const puzzle = def.kind === "puzzle";
+  const king = id === KING && state !== "locked" && getPlace() === "forest";
   return (
     <Sheet label="Eventyret" onClose={onClose} side={getPlace() === "forest"}>
-      <div className="adv-portrait mx-auto grid place-items-center" style={{ height: 150 }}><img src={monsterPortrait(figure)} alt="" width={150} height={150} draggable={false} /></div>
+      <div className="adv-portrait mx-auto grid place-items-center" style={{ height: 150 }}>
+        <img src={monsterPortrait(figure)} alt="" width={150} height={150} draggable={false} />
+      </div>
       <p className="celebrate__eyebrow">{boss ? `Minisjef · ${world.name}` : `${def.title} · ${world.name}`}</p>
       <h2 className="celebrate__title">{def.name}</h2>
-      <p className="celebrate__sub">{puzzle ? def.style : `Spiller rundt ${playElo(def, p.rating)} · ${def.style}`}</p>
-      <p className="mt-3 text-lg italic">«{done && !puzzle ? def.winLine : def.line}»</p>
-      <p className="mike-bubble mt-3 text-sm" lang="en">{def.mike}</p>
-      <p className="mt-3 text-xs text-muted-foreground">
-        👾 Skapning fra Goblin-verdenen · {puzzle ? `løs ${PUZZLE_PASS} av ${PUZZLE_SET} på første forsøk` : def.tc === "15+10" ? "15 min + 10 s" : "10 min + 5 s"} · {done ? (puzzle ? "løst – øv så mye du vil" : `omkamp gir ${REMATCH_COINS} mynter`) : `${def.coins} mynter første gang`}
-        {boss && !done ? ` · åpner ${world.n < 6 ? "neste verden" : "tronen"}` : ""}
+      <p className="celebrate__sub">
+        {puzzle ? def.style : `Spiller rundt ${playElo(def, p.rating)} · ${def.style}`}
       </p>
-      {boss && state === "locked" && <p className="mt-2 text-sm font-medium">{def.name} våkner når du har slått alle i {world.name}{bossAwake(a) ? "" : ` – ${world.stations.filter((s) => !a.cleared[s.id]).length} igjen`} – eller når du har {ceilingOf(world)} Elo. Du har {eloOf(a)}.</p>}
-      <div className="mt-5 grid grid-cols-2 gap-3">
-        <Button variant="outline" size="lg" onClick={onClose}>Ikke nå</Button>
+      <p className="mt-3 text-lg italic">«{done && !puzzle ? def.winLine : def.line}»</p>
+      <p className="mike-bubble mt-3 text-sm" lang="en">
+        {def.mike}
+      </p>
+      <p className="mt-3 text-xs text-muted-foreground">
+        👾 Skapning fra Goblin-verdenen ·{" "}
         {puzzle
-          ? <Button size="lg" className="font-bold" onClick={onSolve} data-testid="adv-solve"><Puzzle /> {done ? "Øv igjen" : "Løs gåten"}</Button>
-          : <Button size="lg" className="font-bold" disabled={state === "locked"} onClick={() => onPlay(def.tc)} data-testid="adv-play"><Swords /> {done ? "Omkamp" : boss ? "Utfordre sjefen" : "Spill"}</Button>}
+          ? `løs ${PUZZLE_PASS} av ${PUZZLE_SET} på første forsøk`
+          : def.tc === "15+10"
+            ? "15 min + 10 s"
+            : "10 min + 5 s"}{" "}
+        ·{" "}
+        {done
+          ? puzzle
+            ? "løst – øv så mye du vil"
+            : `omkamp gir ${REMATCH_COINS} mynter`
+          : `${def.coins} mynter første gang`}
+        {boss && !done && id === KING
+          ? " · Bindingselva åpner snart"
+          : boss && !done
+            ? ` · åpner ${world.n < 6 ? "neste verden" : "tronen"}`
+            : ""}
+      </p>
+      {boss && state === "locked" && (
+        <p className="mt-2 text-sm font-medium">
+          {def.name} våkner når du har slått alle i {world.name}
+          {bossAwake(a)
+            ? ""
+            : ` – ${world.stations.filter((s) => !a.cleared[s.id]).length} igjen`}{" "}
+          – eller når du har {ceilingOf(world)} Elo. Du har {eloOf(a)}.
+        </p>
+      )}
+      {king && (
+        <div className="king-invite">
+          <p>
+            Unngå de røde feltene. Når skjoldet faller, har du tre sekunder på å kaste Glimt. Blir
+            du truffet, har du 30 sekunder på en sjakkoppgave.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              askFor("king");
+              onClose();
+            }}
+            data-testid="king-enter"
+          >
+            ✦{" "}
+            {done
+              ? "Øv i ruinen"
+              : a.kingPhase
+                ? `Fortsett fra fase ${a.kingPhase}`
+                : "Kjemp i ruinen"}
+          </button>
+          <small>
+            {done
+              ? "Fri øving uten myntpremie"
+              : `3 hjerter · ${startingHealth(a.kingPhase ?? 1)} treff med Glimt · ca. 1540`}
+          </small>
+        </div>
+      )}
+      <div className="mt-5 grid grid-cols-2 gap-3">
+        <Button variant="outline" size="lg" onClick={onClose}>
+          Ikke nå
+        </Button>
+        {puzzle ? (
+          <Button size="lg" className="font-bold" onClick={onSolve} data-testid="adv-solve">
+            <Puzzle /> {done ? "Øv igjen" : "Løs gåten"}
+          </Button>
+        ) : (
+          <Button
+            size="lg"
+            className="font-bold"
+            disabled={state === "locked"}
+            onClick={() => onPlay(def.tc)}
+            data-testid="adv-play"
+          >
+            <Swords />{" "}
+            {king ? "Parti · 1540" : done ? "Omkamp" : boss ? "Utfordre sjefen" : "Spill"}
+          </Button>
+        )}
       </div>
     </Sheet>
   );

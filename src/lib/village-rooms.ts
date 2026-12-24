@@ -1,5 +1,6 @@
 // What can be put on a sign, on a shelf or on the arena screen. These
 // projections never start a game or award a credit.
+import { adventureOf } from "./adventure";
 import { periodDone, type Period } from "./curriculum";
 import type { Progress } from "./progress";
 import { fmtScore, myBoard, myIndex, ROUNDS, tierInfo, TIERS, type Standing, type Tour, type TourState } from "./tour";
@@ -21,6 +22,7 @@ export function houseSigns(p: Progress, periods: Period[], day: string, tour: To
       seat.board.result ? "Partiet ditt er ferdig. Se resultatene fra de andre bordene." :
       `Bord ${seat.no} · ${seat.opp.name} venter. Du har ${seat.color === "w" ? "hvit" : "svart"}.`,
     honours,
+    kingTrophy: !!adventureOf(p).cleared["w1:boss"],
     podiumCount: p.tourPodiums ?? 0,
   };
 }

@@ -3485,6 +3485,15 @@ function furnish(id){
   const b=batch(key);pose(b,...at);extra.push(b);return b
  }
  if(id==='home')for(let i=0;i<3;i++)exhibit('prize'+i,()=>mug(0,0,0,1.037-i*.154),[-3.371+(i-1)*.852,1.161,-1.714]);
+ if(id==='home')exhibit('kingTrophy',()=>{
+  cyl(0,0,0,.51,.43,.18,oak,12,12);cyl(0,.18,0,.431,.427,.072,gilt,12,7);
+  blob(0,.62,0,.289,.498,.28,0xffe8ab,12);
+  blob(0,1.011,0,.633,.388,.603,0xc8344a,12);
+  for(let j=0;j<8;j++)blob(.513*sin(j*TAU/8),1.17,.49*cos(j*TAU/8),.087,.084,.088,0xffe9b1,7);
+  for(const s of sides)blob(s*.111,.587,.267,.047,.065,.035,oak,6);
+  cyl(0,1.339,0,.242,.306,.16,gilt,8,7);
+  for(let j=0;j<6;j++)cyl(.246*sin(j*TAU/6),1.499,.246*cos(j*TAU/6),.098,.02,.216,gilt,5,7)
+ },[0,2.47,-2.99]);
  if(id==='school')exhibit('folio',()=>{
   for(const s of sides){
    for(let j=0;j<5;j++){
@@ -4777,7 +4786,7 @@ function interiorView(t,dt,reduced){
  }else poseFluffy(t,lift,X,Z,shut,{...r,hop:0});
  for(const b of [parts.lampGlow,parts.glowKit])pose(b,X-.694*cos(face),lift+.748+.08*sin(t*3),Z+.694*sin(face),t);
  for(const [i,b] of scene.extra.entries()){
-  if(id==='home')b.hidden=i>=(W()?.podiumCount??0);
+  if(id==='home')b.hidden=b.id==='kingTrophy'?!W()?.kingTrophy:i>=(W()?.podiumCount??0);
   if(id==='school')pose(b,0,1.36+.128*sin(t*1.8),-.22,.31*sin(t),.24+.083*sin(t))
  }
  for(const [index,c] of scene.hosts.entries()){
@@ -4968,6 +4977,7 @@ function cinema(){
 function trophyCase(){
  const h=W(true),cups=h?.honours||[];
  return '<details id="cups" tabindex="-1"><summary>Pokalskap · '+(h?.podiumCount??cups.length)+' på pallen</summary>'+
+ (h?.kingTrophy?'<p>👑 Soppkongens pokal · Gaffelskogen</p>':'')+
  (cups.map(c=>'<p>'+safeText(c)+'</p>').join('')||'<p>Når du kommer på pallen og henter premien, får du en pokal her.</p>')+'</details>'
 }
 function cottage(){

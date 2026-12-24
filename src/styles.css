@@ -2,6 +2,7 @@
 @source "../src";
 @import "tw-animate-css";
 @import "./components/world/venues.css";
+@import "./components/world/king.css";
 
 @custom-variant dark (&:is(.dark *));
 

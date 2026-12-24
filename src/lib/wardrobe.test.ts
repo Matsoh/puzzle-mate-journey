@@ -16,7 +16,13 @@ describe("katalogen", () => {
   it("endrer aldri rekkefølgen (den er tallet venner får): nye ting legges sist i gruppa", () => {
     expect(SLOTS.map((s) => `${s.id}:${itemsIn(s.id).map((x) => x.id).join(",")}`)).toEqual([
       "body:kb-bla,kb-lilla,kb-rod,kb-oransje,kb-rosa,kb-gul,kb-turkis,kb-natt,kb-sno,kb-gull", "accent:ka-gul,ka-bla,ka-gronn,ka-lilla,ka-hvit,ka-rosa", "eye:ke-gronn,ke-rav,ke-lilla,ke-rod,ke-bla",
-      "head:sopphatt,nisse,lue,caps,krans,trollhatt,viking", "face:briller,solbriller,bart", "neck:sloyfe,skjerf,medalje", "back:bladkappe,sekk,ballong,vinger", "trail:blader,bobler,stjerner,regnbue,gull", "glimt:kg-bla,kg-rosa,kg-gronn", "coat:vinter,skogvakt,stjernefrakk",
+      "head:sopphatt,nisse,lue,caps,krans,trollhatt,viking,soppkrone",
+      "face:briller,solbriller,bart",
+      "neck:sloyfe,skjerf,medalje",
+      "back:bladkappe,sekk,ballong,vinger,soppkappe",
+      "trail:blader,bobler,stjerner,regnbue,gull",
+      "glimt:kg-bla,kg-rosa,kg-gronn",
+      "coat:vinter,skogvakt,stjernefrakk",
     ]);
   });
 });

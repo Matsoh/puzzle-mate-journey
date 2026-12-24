@@ -2,6 +2,7 @@
 // kode, i riktig størrelse for hver helt. Hva som finnes og hva det koster står i src/lib/wardrobe.ts.
 import * as THREE from "three";
 import { clothing, cord } from "./tailor";
+import { crownGeometry, spottedCape } from "./royal";
 import { star } from "./forest";
 import { at, branch, merge, mixed, paint, slab, tint } from "./kit";
 
@@ -715,6 +716,14 @@ export function gear(id: string, kind: Kind): Gear | null {
           .scale(kind === "mike" ? 1 : 0.82, kind === "mike" ? 1 : 0.82, kind === "mike" ? 1 : 0.82)
           .translate(0, 0, kind === "mike" ? 0 : 0.04),
       ],
+    };
+  else if (id === "soppkrone") {
+    const r = kind === "mike" ? 1.13 : 0.8;
+    out = { at: "head", parts: [crownGeometry().scale(r, r, r).translate(0, 0.087, 0)] };
+  } else if (id === "soppkappe")
+    out = {
+      at: "body",
+      parts: [kind === "mike" ? spottedCape() : spottedCape().scale(0.8, 0.8, 0.8)],
     };
   else if (id === "bladkappe")
     out = { at: "body", parts: [kind === "mike" ? leafCape() : leafCape().scale(0.8, 0.8, 0.8)] };

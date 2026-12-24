@@ -17,9 +17,11 @@ export const usePlace = (): Place => useSyncExternalStore((f) => { subs.add(f); 
 export const leaveResult = (r: LastResult) => { result = r; };
 /** … og skogen henter det én gang. */
 export const takeResult = (): LastResult | null => { const r = result; result = null; return r; };
-/** Noe han ba om i landsbyen som skal åpnes når skogen er klar (garderoben). */
-let wish: "wardrobe" | null = null;
-export const askFor = (w: "wardrobe") => { wish = w; };
+/** Garderoben venter på skogen. Kampen venter på at arket til Soppkongen er lukket. */
+let wish: "wardrobe" | "king" | null = null;
+export const askFor = (w: "wardrobe" | "king") => {
+  wish = w;
+};
 export const takeWish = () => { const w = wish; wish = null; return w; };
 export const rememberSpot = (s: Spot | null) => { spot = s; };
 export const lastSpot = () => spot;

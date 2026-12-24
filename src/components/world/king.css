@@ -1,0 +1,385 @@
+.king-invite,
+.king-result,
+.king-duel,
+.king-cue,
+.king-head > div:not(.king-controls) {
+  color: #fff8dc;
+  background: linear-gradient(135deg, #351e40ee, #18152cf5 68%);
+  border: 1px solid #f0b8597c;
+  box-shadow:
+    0 10px 25px #17072555,
+    inset 0 1px 0 #ffcf9422;
+  border-radius: 20px;
+}
+.king-invite {
+  margin-top: 12px;
+  padding: 14px;
+  display: grid;
+  gap: 7px;
+  font-size: 14px;
+}
+.king-invite button,
+.king-action {
+  border-radius: 14px;
+  background: linear-gradient(#ffdb78, #faab36);
+  color: #341527;
+  min-height: 45px;
+  padding: 10px 16px;
+  font-weight: 880;
+  box-shadow: 0 4px #a15b2a;
+}
+.king-invite small,
+.king-copy small,
+.king-result small {
+  display: block;
+  color: #e0cddd;
+  font-size: 13px;
+}
+.king-invite small {
+  margin-top: 4px;
+  text-align: center;
+}
+.king-head {
+  position: absolute;
+  inset: max(12px, env(safe-area-inset-top)) 2vw auto;
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 50%) 1fr;
+  gap: 10px;
+  align-items: start;
+}
+.king-head .king-hp {
+  padding: 10px 19px;
+  width: min(100%, 490px);
+  justify-self: center;
+}
+.king-hp strong,
+.king-controls,
+.king-life > div,
+.king-hp > div {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  justify-content: center;
+}
+.king-hp strong {
+  font-family: Georgia, serif;
+  font-size: clamp(16px, 2vw, 23px);
+  line-height: 1.1;
+}
+.king-hp small,
+.king-hp svg {
+  color: #ffd569;
+  font: 700 13px system-ui;
+}
+.king-hp > div {
+  margin-top: 8px;
+  gap: 3px;
+}
+.king-hp i {
+  width: 11%;
+  height: 12px;
+  transform: skew(-10deg);
+  background: #59405d;
+  border-radius: 2px;
+}
+.king-hp i.live {
+  background: linear-gradient(#ffb18b, #fb4567 60%, #e71d5a);
+  box-shadow: 0 0 9px #ff314d55;
+}
+.king-life {
+  justify-self: start;
+  padding: 6px 14px 9px;
+  text-align: center;
+}
+.king-life svg {
+  width: 22px;
+  height: 22px;
+}
+.king-label {
+  display: block;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: #ffce70;
+  font: 800 11px/1.55 system-ui;
+}
+.king-controls {
+  justify-self: end;
+}
+.king-hud .king-cue {
+  position: absolute;
+  bottom: max(6%, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 24px;
+  text-align: center;
+  max-width: 54%;
+  width: max-content;
+}
+.king-cue strong {
+  font-size: clamp(15px, 1.7vw, 23px);
+}
+.king-cue.exposed {
+  background: linear-gradient(135deg, #084a46f5, #0e3238);
+  color: #acffdf;
+  border-color: #6effca;
+}
+.king-cue h2,
+.king-result h2,
+.king-duel h2 {
+  font:
+    bold clamp(23px, 3.4vw, 39px)/1.12 Georgia,
+    serif;
+  margin: 8px 0;
+}
+.king-hud .king-intro {
+  max-width: min(90%, 660px);
+  padding: 20px;
+  bottom: 9%;
+}
+.king-intro p {
+  color: #ffe5c8;
+}
+.king-intro button,
+.king-leave {
+  min-height: 42px;
+  color: #ffda76;
+  font-weight: 800;
+  padding: 5px 14px;
+}
+.king-keys {
+  position: absolute;
+  bottom: 1.3%;
+  width: 100%;
+  text-align: center;
+  font-size: 11px;
+  text-shadow: 0 2px 3px #000;
+}
+.king-hud .adv-key.is-glim {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  filter: saturate(0.45);
+  font-size: 13px;
+}
+.king-hud .adv-key.lit {
+  filter: none;
+  box-shadow:
+    0 0 0 4px #b7fff0,
+    0 0 34px 12px #65ffee;
+}
+.king-screen {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  background: #08061cb8;
+  padding: 12px;
+  overscroll-behavior: contain;
+}
+.king-result,
+.king-duel {
+  padding: clamp(14px, 2.2vw, 30px);
+  background: radial-gradient(ellipse at 80% 0, #542744, transparent 69%), #18162f;
+}
+.king-duel {
+  display: grid;
+  grid-template-columns: minmax(0, min(53vw, 76dvh, 520px)) minmax(198px, 286px);
+  align-items: center;
+  gap: clamp(14px, 3vw, 38px);
+}
+.king-board {
+  min-width: 0;
+  touch-action: none;
+}
+.king-copy,
+.king-result {
+  display: grid;
+  gap: 10px;
+}
+.king-copy p,
+.king-result p {
+  font-size: clamp(14px, 1.55vw, 17px);
+  line-height: 1.43;
+}
+.king-copy p strong {
+  display: block;
+  color: #7bffce;
+}
+.king-clock {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 22px;
+  font-weight: 850;
+  color: #83ffe1;
+}
+.king-clock.danger {
+  color: #ff8c86;
+}
+.king-clock span {
+  flex: 1;
+  background: #ffffff17;
+  height: 7px;
+  overflow: hidden;
+  border-radius: 8px;
+}
+.king-clock i {
+  display: block;
+  background: currentColor;
+  height: 100%;
+}
+.king-result {
+  max-width: 424px;
+  gap: 15px;
+  text-align: center;
+}
+.king-result strong {
+  color: #ffcd57;
+}
+@media (pointer: coarse), (max-height: 510px) {
+  .king-keys {
+    display: none;
+  }
+}
+@media (max-width: 710px) {
+  .king-head {
+    gap: 4px;
+    grid-template-columns: 1fr minmax(160px, 51%) 1fr;
+  }
+  .king-head .king-hp {
+    padding: 9px;
+  }
+  .king-head .king-hp,
+  .king-head .king-life {
+    border-radius: 14px;
+  }
+  .king-hp strong {
+    font-size: 15px;
+  }
+  .king-hp svg {
+    display: none;
+  }
+  .king-hp i {
+    height: 8px;
+  }
+  .king-label {
+    letter-spacing: 0.07em;
+  }
+  .king-life {
+    padding: 6px;
+  }
+  .king-life .king-label {
+    font-size: 9px;
+  }
+  .king-life svg {
+    width: 15px;
+    height: 16px;
+  }
+  .king-controls {
+    gap: 2px;
+  }
+  .king-controls button {
+    width: 34px;
+    height: 36px;
+  }
+  .king-hud .king-cue:not(.king-intro) {
+    bottom: 22%;
+    padding: 6px 10px;
+    max-width: 90%;
+  }
+}
+@media (max-width: 660px) and (min-height: 510px) {
+  .king-duel {
+    width: min(100%, calc(100dvh - 240px), 455px);
+    min-width: 260px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .king-board {
+    width: 100%;
+  }
+  .king-copy {
+    width: 100%;
+    gap: 6px;
+  }
+  .king-copy h2 {
+    margin: 2px 0;
+  }
+  .king-copy small {
+    font-size: 12px;
+  }
+}
+@media (max-height: 510px) {
+  .king-hud .king-cue:not(.king-intro) {
+    bottom: 3%;
+    max-width: 44%;
+    padding: 6px 12px;
+  }
+  .king-head {
+    top: 5px;
+  }
+  .king-head .king-hp {
+    padding: 6px 12px;
+  }
+  .king-hp i {
+    height: 7px;
+  }
+  .king-life {
+    padding: 4px 10px;
+  }
+  .king-life svg {
+    height: 16px;
+    width: 17px;
+  }
+  .king-copy,
+  .king-result {
+    gap: 5px;
+  }
+  .king-copy h2,
+  .king-result h2 {
+    margin: 2px 0;
+    font-size: 21px;
+  }
+  .king-result p {
+    font-size: 13px;
+  }
+}
+
+.king-duel {
+  position: relative;
+}
+.king-copy {
+  position: relative;
+}
+.king-copy .king-label {
+  padding-right: 27px;
+}
+.king-exit {
+  position: absolute;
+  top: -11px;
+  right: -9px;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: #171329;
+  color: #ffe5af;
+  border: 1px solid #ffcf9477;
+  z-index: 2;
+}
+.king-exit:hover {
+  background: #663746;
+}
+.king-hud .king-intro button {
+  pointer-events: auto;
+}
+@media (max-width: 700px) {
+  .king-hud .adv-keys {
+    transform: scale(0.79);
+    transform-origin: right bottom;
+  }
+}

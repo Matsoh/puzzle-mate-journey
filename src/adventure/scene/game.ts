@@ -10,7 +10,29 @@ import { eyeOf, newRig, recenter, stepRig, toWorld, type Rig } from "../camera-r
 import { FEEL, ease, newHero, runHero, wrap, type HeroEvent, type HeroState } from "../controller";
 import { answer, applaud, bonk, newCreature, stepCreature, talk, type Creature, type Scene } from "../creature";
 import { ROUNDS, SIZE, aimHop, danger, hops, isDanger, isFork, type Sq } from "../forkboard";
-import { AREAS, BELLS, BOARD, BRIDGE, GAFFELSKOGEN, GATES, GOLD, HOMES, LANTERN, LIGHTS, PATH, areaAt, bridgeRow, openGates, pathDistance, type Area } from "../gaffelskogen";
+import { KingFight, KING, type Phase } from "@/lib/king";
+import { KingStage } from "./king-stage";
+import { crownGeometry, littleKing } from "./royal";
+import {
+  ARENA,
+  LEVELS,
+  AREAS,
+  BELLS,
+  BOARD,
+  BRIDGE,
+  GAFFELSKOGEN,
+  GATES,
+  GOLD,
+  HOMES,
+  LANTERN,
+  LIGHTS,
+  PATH,
+  areaAt,
+  bridgeRow,
+  openGates,
+  pathDistance,
+  type Area,
+} from "../gaffelskogen";
 import { Ground } from "../ground";
 import { Input } from "../input";
 import type { LastResult, Spot } from "../session";
@@ -36,6 +58,9 @@ export type Port = {
   act: (id: string) => void;
   me: (s: { zone: 0; x: number; y: number; z: number; face: number; moving: boolean; hero: "mike" | "fluffy"; boots: boolean; crown: boolean; cloak: boolean; lantern: boolean }) => void;
   pals: () => Pal[];
+  phase: () => Phase;
+  checkpoint: (p: Phase) => void;
+  victory: () => void;
   takeResult: () => LastResult | null;
   reduced: boolean;
 };
@@ -207,8 +232,210 @@ export class Adventure {
     if (!on) { this.pending ??= this.port.takeResult(); this.sync(); this.last = performance.now(); this.slow = this.frames = 0; this.gl.domElement.focus({ preventScroll: true }); this.raf = requestAnimationFrame(this.frame); if (this.pending) this.homecoming(this.pending); }
   }
   spot(): Spot { return { x: this.hero.x, y: this.hero.y, z: this.hero.z, face: this.hero.face, yaw: this.rig.yaw }; }
+  battle: KingFight | null = null;
+  private arena: KingStage | null = null;
+  private challenger: Actor | null = null;
+  private memoryCrown: THREE.Mesh | null = null;
+  private friendKing: THREE.Mesh | null = null;
+  private battleKey = "";
+  private savedWin = false;
+  private practice = false;
+  get kingPractice() {
+    return this.practice;
+  }
+  startKing() {
+    const king = this.actors.find((a) => a.home.station === KING);
+    if (
+      !king?.data ||
+      !king.figure ||
+      !king.view ||
+      king.view.state === "locked" ||
+      this.battle ||
+      !this.open.has("castle")
+    )
+      return;
+    this.release();
+    this.seek = null;
+    this.input.reset();
+    this.glim.guide = false;
+    this.glim.out = 0;
+    this.savedWin = false;
+    this.practice = king.view.state === "done";
+    this.challenger = king;
+    this.battle = new KingFight(
+      this.practice ? 1 : this.port.phase(),
+      Math.floor(Math.random() * 1000),
+    );
+    if (!this.arena) {
+      this.arena = new KingStage();
+      this.scene.add(this.arena.root);
+    }
+    this.arena.root.visible = true;
+    this.tags.hidden = true;
+    this.body.rest = false;
+    this.body.gaze = null;
+    for (const a of this.actors) a.group.visible = a === king;
+    for (const p of this.pals.values()) p.rig.group.visible = false;
+    if (this.friendKing) this.friendKing.visible = false;
+    if (this.memoryCrown) this.memoryCrown.visible = false;
+    this.set({ prompt: null, say: null, title: null, guiding: false, stick: null });
+    this.emit();
+    sfx.rumble();
+  }
+  endKing() {
+    if (!this.battle) return;
+    this.battle = null;
+    this.challenger = null;
+    this.arena!.root.visible = false;
+    this.tags.hidden = false;
+    this.input.reset();
+    this.input.enabled = true;
+    this.glim.group.scale.setScalar(1);
+    this.camera.up.set(0, 1, 0);
+    for (const p of this.pals.values()) p.rig.group.visible = true;
+    this.sync();
+    this.place({ x: 0, y: LEVELS.top, z: ARENA.z + 2.7, face: Math.PI, yaw: 0 });
+    this.gl.domElement.focus({ preventScroll: true });
+    this.emit();
+  }
+  kingAction(f: (b: KingFight) => void) {
+    const b = this.battle;
+    if (!b) return;
+    f(b);
+    // Award at the last legal move. Leaving before the victory animation
+    // finishes or a WebGL context loss must not lose or repeat the payment.
+    if (!this.savedWin && b.conquered) {
+      this.savedWin = true;
+      if (!this.practice) this.port.victory();
+    }
+    this.emit();
+  }
+  private stepKing(b: KingFight, f: ReturnType<Input["read"]>, dt: number) {
+    const a = this.challenger!,
+      mode = b.mode,
+      phase = b.phase;
+    b.step(dt, f, performance.now());
+    if (phase !== b.phase && !this.practice) this.port.checkpoint(b.phase);
+    if (mode !== b.mode) {
+      if (b.mode === "attack") sfx.bonk();
+      if (b.mode === "shot") sfx.glim();
+      if (b.mode === "duel") sfx.notice();
+      if (b.mode === "hit") sfx.rumble();
+      if (b.mode === "won") sfx.star();
+      if (b.frozen) this.input.reset();
+    }
+    if (mode === "finish" && b.elapsed >= 1.28 && b.elapsed - dt < 1.28) sfx.rumble();
+    const key = [
+      b.mode,
+      b.phase,
+      b.hearts,
+      b.seconds,
+      b.wave,
+      Math.floor(b.elapsed * (b.mode === "open" ? 1 : 2)),
+      Math.ceil(b.shield),
+    ].join("/");
+    if (this.battleKey !== key) {
+      this.battleKey = key;
+      this.emit();
+    }
+    if (!b.frozen) this.t += dt;
+    const h = b.hero,
+      look = this.port.hero().look;
+    this.body.group.position.set(h.x, LEVELS.top + 0.09 + h.y, ARENA.z + h.z);
+    if (!b.frozen) {
+      this.body.update(
+        {
+          vx: h.vx,
+          vz: h.vz,
+          vy: h.vy,
+          face: h.face,
+          grounded: h.y === 0,
+          jumping: +(h.y > 0),
+          lifted: false,
+          air: 0,
+        },
+        this.t,
+        dt,
+        look,
+      );
+      const clip =
+        b.mode === "hit"
+          ? "hit"
+          : b.mode === "warning"
+            ? "taunt"
+            : b.mode === "finish"
+              ? "no"
+              : "idle";
+      a.figure!.play(clip, clip === "idle" ? b.time : b.elapsed, clip === "idle", dt);
+      this.fx.update(dt);
+    }
+    this.arena!.draw(
+      b,
+      this.camera,
+      a.group,
+      a.data!.height,
+      this.glim.group,
+      this.fx,
+      this.port.reduced,
+    );
+    this.stepMood("ruin", dt);
+    this.sun.intensity = 2.43 - 0.32 * b.phase;
+    this.hemi.intensity = 1.49;
+    this.hemi.color.setHex(0xaea7ff);
+    shared.uSky.value.copy(this.hemi.color);
+    this.post.tint.set(1.03, 0.92, 1.13);
+    this.post.glow = 0.45;
+    this.music.mood = 1;
+    this.music.update(!b.frozen);
+    if (this.t - this.asked > 0.1) {
+      this.asked = this.t;
+      const p = this.port.hero();
+      this.port.me({
+        zone: 0,
+        x: h.x,
+        y: LEVELS.top + h.y,
+        z: ARENA.z + h.z,
+        face: h.face,
+        moving: Math.hypot(h.vx, h.vz) > 0.4,
+        hero: p.kind,
+        boots: look.boots,
+        crown: look.crown,
+        cloak: look.cloak,
+        lantern: false,
+      });
+    }
+  }
+  private stepLittleKing(dt: number) {
+    const show = this.view.world > 1 && !this.mirrorOn && !this.board && !this.hud.cinema;
+    if (!show) {
+      if (this.friendKing) this.friendKing.visible = false;
+      return;
+    }
+    const h = this.hero;
+    if (!this.friendKing) {
+      this.friendKing = new THREE.Mesh(littleKing(0x3475cc), paint({}, { glow: true, rim: 0.4 }));
+      this.friendKing.castShadow = true;
+      this.scene.add(this.friendKing);
+      this.friendKing.position.set(h.x, h.y + 1, h.z);
+    }
+    const m = this.friendKing,
+      pos = m.position;
+    m.visible = true;
+    const x = h.x + 1.14 * Math.cos(h.face) - 1.07 * Math.sin(h.face),
+      z = h.z - 1.14 * Math.sin(h.face) - 1.07 * Math.cos(h.face);
+    const y =
+      Math.max(h.y, this.ground.terrain(x, z)) + 0.16 + 0.32 * Math.abs(Math.sin(this.t * 3.5));
+    const k = Math.hypot(x - pos.x, z - pos.z) > 8 ? 1 : ease(5, dt);
+    pos.x += (x - pos.x) * k;
+    pos.y += (y - pos.y) * k;
+    pos.z += (z - pos.z) * k;
+    m.rotation.y = Math.atan2(h.x - pos.x, h.z - pos.z);
+    m.scale.setScalar(0.68);
+  }
+
   private gone = false;
   dispose() {
+    this.arena?.dispose();
     this.gone = true;
     cancelAnimationFrame(this.raf); this.paused = true; this.watch.disconnect(); this.input.dispose(); this.post.dispose(); this.mirror(false); this.body.dispose();
     this.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh || (o as THREE.Points).isPoints) { m.geometry.dispose(); for (const x of Array.isArray(m.material) ? m.material : [m.material]) x.dispose(); } });
@@ -240,10 +467,28 @@ export class Adventure {
   private frame = (now: number) => {
     if (this.paused || this.lost) return;
     this.raf = requestAnimationFrame(this.frame);
+    // While the board is up the scene is still. Keep the wall clock alive
+    // without rendering the entire forest at the display refresh rate.
+    if (this.battle?.frozen && now - this.last < 100) return;
     const real = (now - this.last) / 1000; this.last = now;
     this.step(Math.min(0.05, Math.max(0.001, real))); this.draw();
     // Går det tregt i to sekunder, senkes kvaliteten ett hakk – flyt er viktigere enn pynt.
-    if (real < 0.4) { this.frames++; this.slow += real; if (this.frames >= 110) { if (this.slow / this.frames > 0.0235 && this.quality > 0) { this.quality--; try { localStorage.setItem("goblin.adv.quality", String(this.quality)); } catch { /* privat vindu */ } this.resize(); } this.frames = this.slow = 0; } }
+    if (!this.battle?.frozen && real < 0.4) {
+      this.frames++;
+      this.slow += real;
+      if (this.frames >= 110) {
+        if (this.slow / this.frames > 0.0235 && this.quality > 0) {
+          this.quality--;
+          try {
+            localStorage.setItem("goblin.adv.quality", String(this.quality));
+          } catch {
+            /* privat vindu */
+          }
+          this.resize();
+        }
+        this.frames = this.slow = 0;
+      }
+    }
   };
   /** Én tegning av verden slik den står. */
   draw() {
@@ -263,6 +508,10 @@ export class Adventure {
 
   // ─── Ett steg ─────────────────────────────────────────────────────────────
   step(dt: number) {
+    if (this.battle) {
+      this.stepKing(this.battle, this.input.read(dt), dt);
+      return;
+    }
     this.t += dt; const f = this.input.read(dt), h = this.hero;
     if (f.pad !== this.hud.pad && f.pad) this.set({ pad: true });
     this.ground.tick(this.t, dt);
@@ -280,6 +529,7 @@ export class Adventure {
     if (f.recenter) recenter(this.rig, h);
     this.stepActors(dt); this.stepGlim(dt); this.stepTreasure(dt); this.stepWorld(dt); this.stepPals(dt);
     this.stepLife(dt);
+    this.stepLittleKing(dt);
     this.findPrompt();
     if ((f.act || this.tapped(f.taps)) && !busy) this.act();
     this.stepCamera(f, dt);
@@ -406,6 +656,21 @@ export class Adventure {
       const v = a.view, c = a.c; if (!v) continue;
       if (!a.data) { const got = this.port.figure(v.figure); a.data = got && { ...got, tall: got.tall * BIG }; if (a.data) { a.figure = new Figure(a.data); a.group.add(a.figure.group); a.group.visible = true; } else continue; }
       const far = Math.hypot(h.x - c.x, h.z - c.z), d = a.data;
+      // After victory the hovering crown marks the rematch spot. The king
+      // himself is now small and follows the hero instead.
+      if (c.temper === "king" && v.state === "done" && !this.holding && !this.scripted) {
+        if (!this.memoryCrown) {
+          this.memoryCrown = new THREE.Mesh(crownGeometry(), paint({}, { glow: true, rim: 0.6 }));
+          this.memoryCrown.scale.setScalar(2.5);
+          this.scene.add(this.memoryCrown);
+        }
+        this.memoryCrown.visible = true;
+        this.memoryCrown.position.set(c.x, c.y + 1.3 + 0.12 * Math.sin(this.t * 2), c.z);
+        this.memoryCrown.rotation.y = this.t;
+        a.group.visible = false;
+        continue;
+      }
+      if (c.temper === "king" && this.memoryCrown) this.memoryCrown.visible = false;
       a.rise = Math.min(1, a.rise + dt * 1.6);
       // Nærmeste våkne nabo, til en prat.
       scene.buddy = null; let nb: Actor | null = null, nd = 5.4;
@@ -452,6 +717,16 @@ export class Adventure {
       g.out -= dt; const k = 1 - g.out / 0.62, reach = Math.sin(Math.min(1, k) * Math.PI) * 6.4;
       x = h.x + g.dx * (0.6 + reach); z = h.z + g.dz * (0.6 + reach); y = h.y + 0.85; rate = 40;
       this.fx.add({ x: g.x, y: g.y, z: g.z, kind: 1, color: this.glimHex, size: 0.42, life: 0.35 });
+      if (this.view.world > 1)
+        this.fx.add({
+          x: g.x + 0.25 * Math.cos(this.t * 25),
+          y: g.y + 0.25 * Math.sin(this.t * 25),
+          z: g.z,
+          kind: 2,
+          color: 0xffb334,
+          size: 0.36,
+          life: 0.49,
+        });
       for (const a of this.actors) if (a.data && !g.hit.has(a.c.id) && Math.hypot(a.c.x - g.x, a.c.z - g.z) < 1.1 && Math.abs(a.c.y + a.data.tall / 2 - g.y) < 1.6) { g.hit.add(a.c.id); if (a.c.mode === "sleep") this.bark(a, "Zzz … ikke ennå …"); else { a.c.squash = 0.6; a.c.calm = 0; sfx.bonk(); this.fx.burst(8, g.x, g.y, g.z, 2, { kind: 2, color: 0xffd65c, size: 0.34 }); } }
       for (const c of this.forest.caps.values()) if (!g.hit.has(c.def.id) && Math.hypot(c.def.x - g.x, c.def.z - g.z) < c.def.r && Math.abs(c.def.top - g.y) < 1) { g.hit.add(c.def.id); c.squash = Math.max(c.squash, 0.6); }
     } else if (g.guide) {
@@ -525,7 +800,25 @@ export class Adventure {
     const h = this.hero; if (Math.hypot(h.x + 14, h.z + 28) < 34) for (let i = 0; i < 2; i++) if (Math.random() < dt * 34) this.fx.add({ x: -14 + (Math.random() - 0.5) * 3.8, y: 1.5, z: -30.6 + Math.random() * 0.9, vx: (Math.random() - 0.5) * 1.6, vy: 1 + Math.random() * 1.7, vz: 0.6 + Math.random(), size: 0.8, life: 1.1, color: 0xf2feff, gravity: 1.6, grow: 1.1 });
     if (Math.random() < dt * 5) { const y = h.y + 5 + Math.random() * 3; this.fx.add({ x: h.x + (Math.random() - 0.5) * 20, y, z: h.z + (Math.random() - 0.5) * 20, vx: 0.7, vy: -0.75, vz: 0.35, size: 0.16, life: 6, kind: 3, drag: 0, color: h.y > 12 ? 0xf0a7c4 : h.y > 6 ? 0xf0b040 : 0x9bd34f }); }
     const area = areaAt(h.x, h.z); this.stepMood(area.id, dt);
-    if (area.id !== this.lastArea && !this.hud.cinema) { const first = !this.lastArea; this.lastArea = area.id; this.set({ area: area.name }); if (!first || !this.greeted) this.title(first ? "Gaffelskogen" : area.name, first ? `Verden 1 · ${this.view.from}–${this.view.to} Elo` : { clearing: "Der eventyret starter", mushrooms: "Hopp på de røde soppene", heights: "Utsikt over hele skogen", ruin: "Soppkongens borg" }[area.id], 3.4); this.greeted = true; }
+    if (area.id !== this.lastArea && !this.hud.cinema) {
+      const first = !this.lastArea;
+      this.lastArea = area.id;
+      this.set({ area: area.name });
+      if (!first || !this.greeted)
+        this.title(
+          first ? "Gaffelskogen" : area.name,
+          first
+            ? `Verden 1 · ${this.view.worlds[0]!.from}–${this.view.worlds[0]!.to} Elo`
+            : {
+                clearing: "Der eventyret starter",
+                mushrooms: "Hopp på de røde soppene",
+                heights: "Utsikt over hele skogen",
+                ruin: "Soppkongens borg",
+              }[area.id],
+          3.4,
+        );
+      this.greeted = true;
+    }
     if (this.t > this.hintAt && !this.hud.say && !this.hud.cinema && this.stepped > 1) this.hint();
   }
   private greeted = false;
@@ -594,8 +887,24 @@ export class Adventure {
     void dt;
     for (const a of this.actors) {
       const v = a.view, d = a.data; if (!v || !d || (this.focus && this.focus !== a)) { a.tag.hidden = true; continue; }
-      const king = a.c.temper === "king", top = a.c.y + a.c.lift + d.hover + d.tall * d.mark * (king ? 1.75 : 1) + 0.28, talking = a.bubble && this.t < a.bubbleAt, far = Math.hypot(this.hero.x - a.c.x, this.hero.z - a.c.z);
-      const text = talking ? a.bubble : v.state === "locked" ? (far < 7 ? "Zzz" : "") : v.state === "done" ? `★ ${v.name}` : v.name;
+      const king = a.c.temper === "king",
+        memory = king && this.memoryCrown?.visible,
+        top = memory
+          ? a.c.y + 2.44
+          : a.c.y + a.c.lift + d.hover + d.tall * d.mark * (king ? 1.75 : 1) + 0.28,
+        talking = a.bubble && this.t < a.bubbleAt,
+        far = Math.hypot(this.hero.x - a.c.x, this.hero.z - a.c.z);
+      const text = memory
+        ? "★ Soppkongens krone"
+        : talking
+          ? a.bubble
+          : v.state === "locked"
+            ? far < 7
+              ? "Zzz"
+              : ""
+            : v.state === "done"
+              ? `★ ${v.name}`
+              : v.name;
       if (!text || (v.state === "done" && !talking && far > 12)) { a.tag.hidden = true; continue; }
       this.pin(a.tag, a.c.x, top, a.c.z, talking ? 26 : king ? 34 : 24, text, `adv-tag${talking ? " adv-tag--say" : ""}${v.state === "done" ? " is-done" : v.state === "locked" ? " is-asleep" : " is-open"}${v.boss ? " is-boss" : ""}`);
     }
@@ -732,7 +1041,22 @@ export class Adventure {
   /** Første gang: et sveip over hele verden, fra ruinen og ned til Mike. */
   intro() {
     const h = this.hero, home = eyeOf(this.rig), P = [[14, 33, -58], [5, 28, -28], [5, 13, 16]], look = [[0, 16, -80], [-6, 8, -52], [0, 5, -10]], lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-    this.play([{ secs: this.port.reduced ? 0.1 : 6.2, start: () => { this.camMix = 1; this.title("Gaffelskogen", `Verden 1 · ${this.view.from}–${this.view.to} Elo`, 5.4); this.greeted = true; }, during: () => { this.camMix = 1; }, cam: (k) => {
+    this.play([
+      {
+        secs: this.port.reduced ? 0.1 : 6.2,
+        start: () => {
+          this.camMix = 1;
+          this.title(
+            "Gaffelskogen",
+            `Verden 1 · ${this.view.worlds[0]!.from}–${this.view.worlds[0]!.to} Elo`,
+            5.4,
+          );
+          this.greeted = true;
+        },
+        during: () => {
+          this.camMix = 1;
+        },
+        cam: (k) => {
       const pts = [...P, [home.x, home.y, home.z]], ls = [...look, [this.rig.x, this.rig.y, this.rig.z]], u = Math.min(2.999, (k * k * (3 - 2 * k)) * 3), i = Math.floor(u), t = u - i, s = t * t * (3 - 2 * t);
       return { px: lerp(pts[i]![0]!, pts[i + 1]![0]!, s), py: lerp(pts[i]![1]!, pts[i + 1]![1]!, s), pz: lerp(pts[i]![2]!, pts[i + 1]![2]!, s), lx: lerp(ls[i]![0]!, ls[i + 1]![0]!, s), ly: lerp(ls[i]![1]!, ls[i + 1]![1]!, s), lz: lerp(ls[i]![2]!, ls[i + 1]![2]!, s) };
     } }]); void h;
@@ -756,7 +1080,49 @@ export class Adventure {
     const steps: Step[] = [
       wait(0.35),
       { secs: 1.15, start: () => { S.visible = true; sfx.gold(); c.squash = 1; this.bark(a, king ? "Skogen … er din." : "Du vant!", 5); }, cam, during: (k, dt) => { const e = 1 - Math.pow(1 - k, 2); S.position.set(x0 + (h.x - x0) * e, y0 + Math.sin(k * Math.PI) * 2.4 + (h.y + 2.35 - y0) * e, z0 + (h.z - z0) * e); S.rotation.y = this.t * 11; S.scale.setScalar(0.25 + 0.45 * e); if (Math.random() < dt * 60) this.fx.add({ x: S.position.x, y: S.position.y, z: S.position.z, kind: 2, color: 0xffe07a, size: 0.42, life: 0.7 }); } },
-      { secs: 3.6, start: () => { sfx.star(); this.body.wave = 3; this.fx.burst(60, h.x, h.y + 2.3, h.z, 5.2, { kind: 2, color: 0xffd24a, size: 0.5, life: 1.2 }); this.set({ banner: { kind: "star", title: king ? "Soppkongen er slått!" : a.view?.kind === "puzzle" ? "Gåten er løst!" : `${a.view?.name ?? "Monsteret"} er slått!`, sub: king ? "Minisjefen i Gaffelskogen" : `Stjerne ${this.view.stars} av ${this.view.starsTotal}`, coins: r.coins, elo: { before: r.eloBefore, after: r.eloAfter } } }); this.coins(a, r.coins); }, cam: (k) => cam(1 - k * 0.5), during: (k) => { S.position.set(h.x, h.y + 2.35 + 0.07 * Math.sin(this.t * 4), h.z); S.rotation.y = face + 0.25 + Math.pow(1 - Math.min(1, k * 2.4), 3) * 12 + 0.28 * Math.sin(this.t * 2.2); }, end: () => { this.set({ banner: null }); S.visible = false; this.sync(); } },
+      {
+        secs: 3.6,
+        start: () => {
+          sfx.star();
+          this.body.wave = 3;
+          this.fx.burst(60, h.x, h.y + 2.3, h.z, 5.2, {
+            kind: 2,
+            color: 0xffd24a,
+            size: 0.5,
+            life: 1.2,
+          });
+          this.set({
+            banner: {
+              kind: "star",
+              title: king
+                ? "Soppkongen er slått!"
+                : a.view?.kind === "puzzle"
+                  ? "Gåten er løst!"
+                  : `${a.view?.name ?? "Monsteret"} er slått!`,
+              sub: king
+                ? "Minisjefen i Gaffelskogen"
+                : `Stjerne ${this.view.worlds[0]!.stars} av ${this.view.worlds[0]!.starsTotal}`,
+              coins: r.coins,
+              elo: { before: r.eloBefore, after: r.eloAfter },
+            },
+          });
+          this.coins(a, r.coins);
+        },
+        cam: (k) => cam(1 - k * 0.5),
+        during: (k) => {
+          S.position.set(h.x, h.y + 2.35 + 0.07 * Math.sin(this.t * 4), h.z);
+          S.rotation.y =
+            face +
+            0.25 +
+            Math.pow(1 - Math.min(1, k * 2.4), 3) * 12 +
+            0.28 * Math.sin(this.t * 2.2);
+        },
+        end: () => {
+          this.set({ banner: null });
+          S.visible = false;
+          this.sync();
+        },
+      },
     ];
     if (gate) steps.push(
       { secs: 0.3, during: (k) => { this.post.fade = k; } },
