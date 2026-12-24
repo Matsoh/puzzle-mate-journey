@@ -104,7 +104,7 @@ export const WORLDS: WorldDef[] = [
       300,
       "Spiller solid og straffer hver brikke som henger",
       "Så det er du som har slått hele skogen min. Da får du prøve deg mot kongen.",
-      "Skogen er din. Bindingselva åpner snart.",
+      "Skogen er din. Følg det blå lyset bak tronen.",
       "The Mushroom King punishes loose pieces. Play slow and safe: every piece protected, every move checked.",
     ),
   },
@@ -129,6 +129,7 @@ export type AdventureState = {
   finds?: Record<string, number>;
   /** Reached by clearing full phases, never by losing a duel. */
   kingPhase?: 2 | 3;
+  riverDock?: boolean;
   /** The outfit he wears in the adventure. */
   wear?: OutfitId | null;
 };
@@ -161,6 +162,7 @@ export function adventureOf(p: { adventure?: AdventureState | undefined }): Adve
   const out: AdventureState = { v: 1, world, coins, cleared, ...(day ? { day } : {}), ...(Object.keys(finds).length ? { finds } : {}) };
   if (world === 1 && (a.kingPhase === 2 || a.kingPhase === 3) && bossAwake(out))
     out.kingPhase = a.kingPhase;
+  if (world > 1 && a.riverDock === true) out.riverDock = true;
   if (OUTFITS.some((o) => o.id === a.wear) && canWear(out, a.wear!)) out.wear = a.wear!;
   return out;
 }
@@ -369,6 +371,10 @@ export function adventureView(p: { adventure?: AdventureState | undefined }, str
   const open = w.stations.find((s) => stationState(a, s.id) === "open");
   const elo = eloOf(a);
   const next = finished(a) ? "Du har slått Kong Magnus. Du er en 2000-spiller!"
+    : w.n === 2
+      ? a.riverDock
+        ? "Du kan reise til Tåkebrygga fra menyen i Gaffelskogen."
+        : "Gå gjennom portalen bak Soppkongens trone i Gaffelskogen."
     : !w.scene ? `${w.name} åpner snart. Samle mynter i mellomtiden.`
     : awake ? `${w.boss.name} har våknet! Slå minisjefen for å komme videre.`
     : open ? `Neste: ${open.name}` : `Samle mynter ved brettet til du har ${ceilingOf(w)} Elo – da våkner ${w.boss.name}.`;

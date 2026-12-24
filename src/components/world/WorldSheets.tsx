@@ -251,7 +251,7 @@ function AdventureSheet({ id, onClose, onPlay, onSolve }: { id: string; onClose:
             : `omkamp gir ${REMATCH_COINS} mynter`
           : `${def.coins} mynter første gang`}
         {boss && !done && id === KING
-          ? " · Bindingselva åpner snart"
+          ? " · Portalen til Bindingselva våkner ved seier"
           : boss && !done
             ? ` · åpner ${world.n < 6 ? "neste verden" : "tronen"}`
             : ""}

@@ -225,10 +225,15 @@ describe("what the world shows", () => {
     expect(v.worlds.filter((w) => w.ready).map((w) => w.n)).toEqual([1]);
   });
 
-  it("says what to do when the boss is awake, and when the next world is not built yet", () => {
+  it("says what to do when the boss is awake, and where to find the river portal", () => {
     expect(adventureView(me({ coins: 1600 }), 1520)).toMatchObject({ bossAwake: true, elo: 1580, next: expect.stringContaining("Soppkongen har våknet") });
     const after = adventureView(me({ world: 2, coins: 300 }), 1520);
-    expect(after).toMatchObject({ world: 2, name: "Bindingselva", elo: 1595, next: expect.stringContaining("åpner snart") });
+    expect(after).toMatchObject({
+      world: 2,
+      name: "Bindingselva",
+      elo: 1595,
+      next: expect.stringContaining("portalen bak Soppkongens trone"),
+    });
     expect(after.scenes["forest"]!.every((s) => s.state !== "locked")).toBe(true);
     expect(adventureView(me({ world: 7 }), 2000)).toMatchObject({ elo: 2000, bossAwake: false });
   });

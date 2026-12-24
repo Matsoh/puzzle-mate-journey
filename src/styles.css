@@ -3,6 +3,7 @@
 @import "tw-animate-css";
 @import "./components/world/venues.css";
 @import "./components/world/king.css";
+@import "./components/world/river.css";
 
 @custom-variant dark (&:is(.dark *));
 

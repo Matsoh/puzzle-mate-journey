@@ -1,0 +1,307 @@
+.river-film,
+.river-hud {
+  --ice: #a5f9ff;
+  --gold: #ffdd96;
+  text-shadow: 0 2px 8px #0009;
+}
+.river-film {
+  background: linear-gradient(#020921ba, transparent 22%, transparent 55%, #050d24a1);
+  border-block: clamp(8px, 4.2vh, 58px) solid #040715;
+}
+.river-skip,
+.river-rematch,
+.river-toolbar button,
+.river-location,
+.river-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: linear-gradient(145deg, #111b34ed, #09132acc);
+  border: 1px solid #9de5f657;
+  box-shadow:
+    inset 0 1px 1px #cbedfe17,
+    0 4px 24px #0003;
+  padding: 10px 16px;
+  min-height: 44px;
+  border-radius: 30px;
+  color: #ebfeff;
+  font-weight: 730;
+  font-size: 14px;
+}
+.river-skip {
+  position: absolute;
+  right: max(2vw, env(safe-area-inset-right));
+  top: 3%;
+  font-size: 13px;
+}
+.river-line,
+.river-title {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  width: min(94%, 780px);
+  color: #fff8dd;
+}
+.river-line {
+  bottom: 3%;
+  background: linear-gradient(
+    90deg,
+    #04132900,
+    #081329bf 14%,
+    #07142dd6 50%,
+    #081329bf 86%,
+    #04132900
+  );
+  padding: 12px 32px 5px;
+  animation: river-in 0.48s ease-out;
+}
+.river-line span,
+.river-title div,
+.river-title p,
+.river-location small {
+  font: 800 12px/1.35 system-ui;
+  letter-spacing: 0.21em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+.river-line p {
+  font:
+    600 clamp(16px, 2.25vw, 23px)/1.3 Georgia,
+    serif;
+  text-wrap: balance;
+  margin: 4px auto;
+}
+.river-line button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ice);
+  font-weight: 750;
+  font-size: 14px;
+  min-height: 39px;
+  padding: 4px 12px;
+}
+.river-title {
+  top: 40%;
+  text-shadow:
+    0 3px 19px #041228,
+    0 1px 5px #041228;
+  animation: river-title 4.7s both;
+}
+.river-title h1 {
+  font:
+    700 clamp(38px, min(7.2vw, 10.8vh), 94px)/1.18 Georgia,
+    serif;
+  letter-spacing: -0.04em;
+}
+.river-title div {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  justify-content: center;
+  letter-spacing: 0.37em;
+  font-size: clamp(10px, 1.1vw, 16px);
+}
+.river-title i {
+  width: min(15vw, 145px);
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #ffd984);
+  position: relative;
+}
+.river-title i:last-child {
+  transform: scaleX(-1);
+}
+.river-title i:after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: -3px;
+  transform: rotate(45deg);
+  width: 7px;
+  height: 7px;
+  background: #ffe0a6;
+  box-shadow: 0 0 13px #ffcc53;
+}
+.river-title p {
+  color: var(--ice);
+  letter-spacing: 0.28em;
+}
+.river-toolbar {
+  position: absolute;
+  top: max(14px, env(safe-area-inset-top));
+  left: 2%;
+  right: 2%;
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+}
+.river-toolbar > div {
+  display: flex;
+  gap: 8px;
+}
+.river-toolbar button:not(:first-child) {
+  padding: 10px;
+  min-width: 44px;
+  justify-content: center;
+}
+.river-location {
+  border-radius: 17px;
+  color: var(--ice);
+  line-height: 1.15;
+}
+.river-location strong {
+  display: block;
+  color: #ffefc7;
+  font:
+    700 20px Georgia,
+    serif;
+}
+.river-location small {
+  color: var(--ice);
+  font-size: 9px;
+}
+.river-hint {
+  position: absolute;
+  bottom: 6%;
+  left: 50%;
+  transform: translateX(-50%);
+  justify-content: center;
+  width: max-content;
+  max-width: 56%;
+  text-align: center;
+  flex-wrap: wrap;
+}
+.river-hint b {
+  color: var(--gold);
+}
+.river-rematch {
+  font-size: 12px;
+  padding: 6px 14px;
+  min-height: 34px;
+}
+.river-travel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 52px;
+  width: 100%;
+  margin-top: 10px;
+  padding: 12px 15px;
+  background: linear-gradient(115deg, #123253, #134959);
+  border: 1px solid #7cf0f8;
+  border-radius: 16px;
+  color: #fff0cc;
+  font-weight: 800;
+}
+.river-travel small {
+  color: #c0fafa;
+}
+.river-skip:hover,
+.river-rematch:hover,
+.river-toolbar button:hover,
+.river-travel:hover {
+  background: #165267;
+}
+@keyframes river-title {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  28%,
+  78% {
+    opacity: 1;
+  }
+  0% {
+    transform: translate(-50%, 12%) scale(0.92);
+  }
+  100% {
+    transform: translate(-50%, -4%) scale(1.03);
+  }
+}
+@keyframes river-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (max-width: 730px) {
+  .river-hint {
+    bottom: auto;
+    top: calc(58px + max(14px, env(safe-area-inset-top)));
+    font-size: 13px;
+    gap: 3px;
+    max-width: 90%;
+    min-height: 36px;
+    padding: 7px 12px;
+  }
+  .river-hud .adv-keys {
+    transform: scale(0.75);
+    transform-origin: bottom right;
+  }
+  .river-toolbar button {
+    font-size: 12px;
+    padding: 8px 10px;
+    gap: 4px;
+  }
+  .river-toolbar > div {
+    gap: 4px;
+  }
+  .river-location {
+    padding: 7px 10px;
+  }
+  .river-location svg {
+    display: none;
+  }
+  .river-location strong {
+    font-size: 16px;
+  }
+  .river-location small {
+    font-size: 8px;
+  }
+  .river-title {
+    top: 43%;
+  }
+  .river-line {
+    padding-inline: 14px;
+  }
+}
+@media (max-width: 370px) {
+  .river-toolbar > div > button:nth-child(2) {
+    display: none;
+  }
+  .river-location {
+    padding: 6px;
+  }
+  .river-location strong {
+    font-size: 14px;
+  }
+}
+@media (max-height: 500px) {
+  .river-line {
+    bottom: 0;
+    padding: 6px 30px 0;
+  }
+  .river-line p {
+    font-size: 17px;
+  }
+  .river-hint {
+    top: auto;
+    bottom: 4%;
+    max-width: 45%;
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+  .river-title h1 {
+    font-size: 42px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .river-line,
+  .river-title {
+    animation: none;
+  }
+}

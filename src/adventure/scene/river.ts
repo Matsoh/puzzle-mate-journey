@@ -1,0 +1,224 @@
+import * as T from "three";
+import { clamp, DURATION, PIER, RiverJourney, smooth } from "@/lib/river";
+import { LEVELS } from "../gaffelskogen";
+import { GATE_Z } from "./river-gate";
+import { buildPier, buildWake, riverLights } from "./river-pier";
+import { RiverSky } from "./river-sky";
+import { valley } from "./river-valley";
+import { littleKing } from "./royal";
+import { paint } from "./kit";
+import type { HeroLook, HeroRig } from "./hero";
+
+const { sin, cos, PI } = Math;
+const height = LEVELS.top;
+const pos = new T.Vector3();
+const aim = new T.Vector3();
+const center = new T.Vector3();
+
+// Fly back from the castle and descend onto the jetty. The last sample is
+// exactly the follow camera, so handing control back never snaps the view.
+const flight = new T.CatmullRomCurve3([
+  new T.Vector3(-4.5, 16, -59),
+  new T.Vector3(3, 18, -54),
+  new T.Vector3(7, 11, -41),
+  new T.Vector3(1, 5, -28),
+  new T.Vector3(-5, 3.1, -16),
+  new T.Vector3(-3, 6, -5),
+  new T.Vector3(-1, 6, 5),
+  new T.Vector3(0, 4.05, 10.95),
+]);
+const focus = new T.CatmullRomCurve3([
+  new T.Vector3(4, 18, -104),
+  new T.Vector3(4, 16, -104),
+  new T.Vector3(-4, 7, -85),
+  new T.Vector3(-4, 6, -66),
+  new T.Vector3(2, 7, -60),
+  new T.Vector3(3, 6, -53),
+  new T.Vector3(0, 3, -32),
+  new T.Vector3(0, 2.25, -8.65),
+]);
+
+export function approach(
+  trip: RiverJourney,
+  camera: T.PerspectiveCamera,
+  body: HeroRig,
+  glim: T.Group,
+  friend: T.Mesh | null,
+  dt: number,
+  look: HeroLook,
+) {
+  const { chapter, elapsed: e, reduced } = trip;
+  const walk = chapter === "cross" ? smooth(e / 2.26) : 0;
+  const slide = reduced ? 0 : chapter === "little" ? smooth(e / DURATION.little) : 1;
+  const pan = reduced
+    ? 0
+    : chapter === "mike"
+      ? smooth(e / DURATION.mike)
+      : chapter === "cross"
+        ? 1
+        : 0;
+  const z = -70.5 - 6.34 * walk;
+  const y = height + 1.33 * smooth((walk - 0.49) / 0.41) + 1.52 * walk ** 4;
+  body.group.position.set(0, y, z);
+  body.update(
+    {
+      vx: 0,
+      vz: walk > 0 && walk < 1 ? -4 : 0,
+      vy: 0,
+      face: PI,
+      grounded: true,
+      jumping: 0,
+      lifted: false,
+      air: 0,
+    },
+    trip.time,
+    dt,
+    look,
+  );
+  if (friend) {
+    friend.visible = true;
+    friend.position.set(
+      -1.27 + walk * 0.92,
+      y + 0.18 + 0.28 * Math.abs(sin(trip.time * 3.6)),
+      z - 0.31,
+    );
+    friend.rotation.y = PI * (chapter === "little" ? slide : 1);
+  }
+  glim.position.set(1 - walk, y + 1.51 + 0.16 * sin(trip.time * 3) + walk, z - 0.73);
+  const go = reduced ? 0 : smooth((e - 0.17) / 2.37) * Number(chapter === "cross");
+  const far = camera.aspect < 1 ? 3.25 : 0;
+  camera.position.set(
+    (-2.6 + 3.72 * slide - 1.12 * pan) * (1 - go),
+    height + 1.54 + 2.02 * go,
+    -63 - (slide + pan) * 0.48 + far - (13.26 + far) * go,
+  );
+  camera.lookAt(0, height + 2.13 + 1.59 * go, GATE_Z);
+}
+
+export class RiverStage {
+  readonly scene = new T.Scene();
+  private sky = new RiverSky(this.scene);
+  private wake: ReturnType<typeof buildWake>;
+  private pet = new T.Mesh(littleKing(0x3475cc), paint({}, { glow: true, rim: 0.4 }));
+  private shade = new T.Mesh(
+    new T.CircleGeometry(1, 26).rotateX(-PI / 2),
+    new T.MeshBasicMaterial({
+      color: 0x130e25,
+      transparent: true,
+      opacity: 0.54,
+      depthWrite: false,
+    }),
+  );
+  private prevYaw = 0;
+  private prevPitch = 0;
+  private quiet = false;
+  constructor() {
+    this.scene.fog = new T.FogExp2(0x566897, 0.0066);
+    this.scene.add(new T.HemisphereLight(0xc3dfff, 0x796197, 1.43));
+    const moon = new T.DirectionalLight(0x96dfff, 2.14);
+    moon.position.set(-30, 46, -29);
+    this.scene.add(moon);
+    valley(this.scene, this.sky.clock);
+    this.sky.mirrorShore();
+    buildPier(this.scene);
+    riverLights(this.scene, this.sky.clock);
+    this.wake = buildWake(this.scene);
+    this.pet.scale.setScalar(0.73);
+    this.scene.add(this.pet, this.shade);
+  }
+  step(
+    trip: RiverJourney,
+    camera: T.PerspectiveCamera,
+    body: HeroRig,
+    glim: T.Group,
+    dt: number,
+    look: HeroLook,
+  ) {
+    if (body.group.parent !== this.scene) this.scene.add(body.group, glim);
+    const { hero: h, yaw, pitch, time: t, glow } = trip;
+    this.sky.clock.value = t * (trip.reduced ? 0.32 : 1);
+    this.shade.position.set(h.x, PIER.floor + 0.035, h.z);
+    this.shade.scale.set(0.56, 1, 0.36);
+    body.group.position.set(h.x, PIER.floor + h.y, h.z);
+    body.update(
+      {
+        vx: h.vx,
+        vz: h.vz,
+        vy: h.vy,
+        face: h.face,
+        grounded: h.y === 0,
+        jumping: +(h.y > 0),
+        lifted: false,
+        air: 0,
+      },
+      t,
+      dt,
+      look,
+    );
+    // Round the back of the player smoothly at the left rail.
+    const turn = PI * smooth((-h.x - 1.64) / 1.45);
+    this.pet.position.set(
+      h.x - 1.09 * cos(turn),
+      PIER.floor + 0.04 + 0.28 * Math.abs(sin(t * 3.6)),
+      Math.min(PIER.rear - 0.4, h.z + 0.46 + 0.69 * sin(turn)),
+    );
+    this.pet.rotation.y = PI + 0.46 * sin(t);
+    const u = glow ? 1 - glow / 2.6 : 0,
+      k = sin(u * PI);
+    glim.position.set(
+      h.x + 0.86 - 1.44 * k,
+      T.MathUtils.lerp(PIER.floor + 1.24 + 0.12 * sin(t * 3), 0.18, k ** 4) +
+        1.4 * sin(2 * PI * u) ** 2,
+      T.MathUtils.lerp(h.z - 0.36, -10.6, k),
+    );
+    glim.rotation.set(0, t * 2.1 + u * PI * 4, 0.12 * sin(t * 22));
+    glim.scale.setScalar(1 + 0.45 * k);
+    this.sky.lamp.value.copy(glim.position);
+    const { beast, wake } = this.wake;
+    beast.visible = wake.visible = glow > 0;
+    beast.position.set(17 * (u - 0.5), -1.39 + 1.29 * k, -11.8 + 0.7 * sin(u * PI * 2));
+    beast.rotation.z = 0.13 * sin(t * 5);
+    wake.position.set(-0.88, 0.046, -10.6);
+    wake.children.forEach((m, i) => {
+      const size = clamp((u - 0.24 - i * 0.085) * 1.82);
+      m.scale.setScalar(0.11 + size * 4.9);
+      m.visible = size > 0;
+      (m as T.Mesh<T.BufferGeometry, T.MeshBasicMaterial>).material.opacity = 0.85 * (1 - size);
+    });
+    // Keep the character in the lower third so the distant keep stays in view.
+    const narrow = camera.aspect < 1,
+      dist = narrow ? 5.94 : 6.6;
+    pos.set(h.x - dist * sin(yaw), 4.05 - pitch * 3.6, h.z + dist * cos(yaw));
+    aim.set(h.x + 13 * sin(yaw), 2.25 + pitch * 6, h.z - 13 * cos(yaw));
+    const p = clamp(trip.flight / (DURATION.flight + DURATION.title));
+    if (!trip.reduced && p < 1) {
+      const q = p * (1 + p - p * p);
+      const follow = smooth((p - 0.78) / 0.22);
+      pos.lerp(flight.getPoint(q, center), 1 - follow);
+      aim.lerp(focus.getPoint(q, center), 1 - follow);
+    }
+    camera.position.copy(pos);
+    camera.lookAt(aim);
+    this.quiet = trip.landed && !h.vx && !h.vz && yaw === this.prevYaw && pitch === this.prevPitch;
+    this.prevYaw = yaw;
+    this.prevPitch = pitch;
+  }
+  reflect(gl: T.WebGLRenderer, camera: T.PerspectiveCamera, time: number) {
+    this.sky.reflect(gl, camera, time, this.quiet);
+  }
+  // The shared avatar and Glimt are reattached to the forest before disposal.
+  dispose() {
+    this.sky.dispose();
+    const geometries = new Set<T.BufferGeometry>(),
+      materials = new Set<T.Material>();
+    this.scene.traverse((o) => {
+      if (o instanceof T.InstancedMesh) o.dispose();
+      if (o instanceof T.Mesh || o instanceof T.Points) {
+        geometries.add(o.geometry);
+        for (const m of [o.material].flat()) materials.add(m);
+      }
+    });
+    geometries.forEach((g) => g.dispose());
+    materials.forEach((m) => m.dispose());
+  }
+}

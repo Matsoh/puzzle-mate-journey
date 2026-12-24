@@ -3,6 +3,8 @@ import { Camera, Compass, Hand, House, Map as MapIcon, Menu, Shirt, Sparkles, Ro
 import type { Adventure, Hud } from "@/adventure/scene/game";
 import { GOLD } from "@/adventure/gaffelskogen";
 import { lastSpot, rememberSpot, setPlace, takeResult, takeWish } from "@/adventure/session";
+import { RiverHud } from "./RiverHud";
+import { discoverDock } from "@/lib/river";
 import { KingHud } from "./KingHud";
 import { KING, kingVictory, savePhase } from "@/lib/king";
 import { MuteToggle } from "@/components/AppHeader";
@@ -57,6 +59,8 @@ export function AdventureMount({ active, act, open, onFail }: { active: boolean;
             phase: () => adventureOf(getProgress()).kingPhase ?? 1,
             checkpoint: (phase) => updateProgress((p) => savePhase(p, phase)),
             victory: () => updateProgress((p) => kingVictory(p, today())),
+            hasDock: () => adventureOf(getProgress()).riverDock === true,
+            discoverDock: () => updateProgress((p) => discoverDock(p)),
           takeResult,
           reduced: matchMedia("(prefers-reduced-motion: reduce)").matches,
         }, heroes, lastSpot());
@@ -107,6 +111,7 @@ function AdventureHud({ game, busy, trying }: { game: Adventure; busy: boolean; 
     onPointerDown: (e: RPointer<HTMLButtonElement>) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); game.input.button(name, true); },
     onPointerUp: () => game.input.button(name, false), onPointerCancel: () => game.input.button(name, false),
   });
+  if (game.journey) return <RiverHud game={game} journey={game.journey} press={press} />;
   if (game.battle) return <KingHud game={game} fight={game.battle} press={press} />;
   const v = adventureView(p, p.rating);
   const forest = v.worlds[0]!;
@@ -137,7 +142,7 @@ function AdventureHud({ game, busy, trying }: { game: Adventure; busy: boolean; 
             </span>
             <small>
               {forest.state === "done"
-                ? "Soppkongen er slått!"
+                ? "Portalen i ruinen er åpen!"
                 : v.bossAwake
                   ? `${v.bossName} er våken!`
                   : v.toNext
@@ -169,6 +174,11 @@ function AdventureHud({ game, busy, trying }: { game: Adventure; busy: boolean; 
 
       <div className="adv-hud__low">
         {hud.say && !quiet && <p className="adv-say" lang="en"><b>Mike</b>{hud.say}</p>}
+        {hud.prompt?.id === "river" && !quiet && (
+          <button className="river-rematch" onClick={() => game.rematchKing()}>
+            Omkamp mot Soppkongen
+          </button>
+        )}
         {hud.prompt && !quiet && (hud.prompt.locked
           ? <p className="adv-prompt is-locked"><strong>{hud.prompt.label}</strong>{hud.prompt.note && <small>{hud.prompt.note}</small>}</p>
           : <button type="button" className="adv-prompt" onClick={() => game.act()} data-testid="adv-prompt"><strong>{hud.prompt.label}</strong>{hud.prompt.note && <small>{hud.prompt.note}</small>}<kbd>E</kbd></button>)}
@@ -201,6 +211,19 @@ function AdventureMenu({ game, onClose, onWardrobe }: { game: Adventure; onClose
         <h2>Gaffelskogen</h2>
         <h3><MapIcon /> Reis til</h3>
         <div className="adv-menu__grid">{game.areas().map((x) => <button key={x.id} type="button" disabled={!x.open} onClick={() => { game.travel(x.id); onClose(); }}>{x.open ? x.name : "???"}<small>{x.open ? "Åpen" : "Vinn flere stjerner"}</small></button>)}</div>
+        {a.world > 1 && (
+          <button
+            type="button"
+            className="river-travel"
+            onClick={() => {
+              onClose();
+              game.travelRiver(true);
+            }}
+          >
+            Bindingselva{" "}
+            <small>{a.riverDock ? "Reis til Tåkebrygga" : "Gå til portalen i ruinen"}</small>
+          </button>
+        )}
         <button type="button" className="adv-menu__toggle" onClick={onWardrobe}><Shirt /> Garderoben – klær, farger og utstyr</button>
         <h3>♞ Gullspringere</h3>
         <ul>{GOLD.map((g) => <li key={g.id} className={finds.gold.has(g.id) ? "is-found" : ""}><b>{finds.gold.has(g.id) ? "♞" : "?"}</b>{finds.gold.has(g.id) ? g.name : g.hint}</li>)}</ul>

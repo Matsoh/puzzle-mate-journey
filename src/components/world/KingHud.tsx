@@ -306,7 +306,7 @@ export function KingHud({ game, fight: b, press }: Props & { press: Press }) {
                   Pokalen står hjemme. Kronen og soppkappen finner du i garderoben. Lillekongen
                   følger deg i skogen.
                 </p>
-                <small>Bindingselva åpner snart.</small>
+                <small>Portalen bak tronen fører til Bindingselva.</small>
                 <button className="king-action" onClick={() => game.endKing()}>
                   Bli med, Lillekongen!
                 </button>

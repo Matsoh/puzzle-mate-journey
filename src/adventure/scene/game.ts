@@ -11,6 +11,9 @@ import { FEEL, ease, newHero, runHero, wrap, type HeroEvent, type HeroState } fr
 import { answer, applaud, bonk, newCreature, stepCreature, talk, type Creature, type Scene } from "../creature";
 import { ROUNDS, SIZE, aimHop, danger, hops, isDanger, isFork, type Sq } from "../forkboard";
 import { KingFight, KING, type Phase } from "@/lib/king";
+import { RiverJourney, riverOpen, nearGate, smooth } from "@/lib/river";
+import { RiverGate } from "./river-gate";
+import { RiverStage, approach } from "./river";
 import { KingStage } from "./king-stage";
 import { crownGeometry, littleKing } from "./royal";
 import {
@@ -61,6 +64,8 @@ export type Port = {
   phase: () => Phase;
   checkpoint: (p: Phase) => void;
   victory: () => void;
+  hasDock: () => boolean;
+  discoverDock: () => void;
   takeResult: () => LastResult | null;
   reduced: boolean;
 };
@@ -232,6 +237,129 @@ export class Adventure {
     if (!on) { this.pending ??= this.port.takeResult(); this.sync(); this.last = performance.now(); this.slow = this.frames = 0; this.gl.domElement.focus({ preventScroll: true }); this.raf = requestAnimationFrame(this.frame); if (this.pending) this.homecoming(this.pending); }
   }
   spot(): Spot { return { x: this.hero.x, y: this.hero.y, z: this.hero.z, face: this.hero.face, yaw: this.rig.yaw }; }
+  journey: RiverJourney | null = null;
+  private gate: RiverGate | null = null;
+  private river: RiverStage | null = null;
+  private journeyKey = "";
+  private landed = false;
+  private updateGate(dt: number) {
+    const show =
+      riverOpen(this.view.world) && !this.battle && !this.holding && !this.board && !this.mirrorOn;
+    if (!this.gate && show && (this.journey || this.hero.z < -43)) {
+      this.gate = new RiverGate();
+      this.scene.add(this.gate.root);
+    }
+    if (!this.gate) return;
+    this.gate.root.visible = show;
+    if (show)
+      this.gate.update(
+        this.t,
+        dt,
+        this.journey?.chapter === "cross" ? smooth(this.journey.elapsed / 2.4) : 0,
+        this.port.reduced,
+      );
+  }
+  travelRiver(shortcut = false) {
+    if (
+      !riverOpen(this.view.world) ||
+      this.battle ||
+      this.focus ||
+      this.script.length ||
+      this.mirrorOn ||
+      this.journey
+    )
+      return;
+    this.leaveBoard();
+    this.seek = null;
+    this.run = null;
+    for (const l of this.lights) l.mesh.visible = false;
+    this.glim.guide = false;
+    this.glim.out = 0;
+    this.input.reset();
+    this.tags.hidden = true;
+    this.journeyKey = "";
+    this.landed = false;
+    this.journey = new RiverJourney(this.port.reduced, shortcut && this.port.hasDock());
+    this.place({ x: 0, y: LEVELS.top, z: -70.5, face: Math.PI, yaw: 0 });
+    this.body.rest = false;
+    this.body.gaze = null;
+    this.set({ prompt: null, timer: null, say: null, title: null, stick: null, guiding: false });
+    this.stepLittleKing(0.05);
+    for (const actor of this.actors) actor.group.visible = false;
+    for (const pal of this.pals.values()) pal.rig.group.visible = false;
+    if (this.memoryCrown) this.memoryCrown.visible = false;
+    this.updateGate(0.01);
+    this.emit();
+  }
+  private unloadRiver() {
+    if (!this.journey) return;
+    this.scene.add(this.body.group, this.glim.group);
+    this.river?.dispose();
+    this.journey = null;
+    this.river = null;
+    this.post.fade = 0;
+  }
+  returnForest() {
+    if (!this.journey) return;
+    this.unloadRiver();
+    this.input.reset();
+    this.tags.hidden = false;
+    this.post.tint.set(1, 1, 1);
+    this.post.glow = 0.55;
+    this.gl.domElement.setAttribute(
+      "aria-label",
+      "Gaffelskogen i 3D. Gå med stikken, WASD eller piltastene. Mellomrom hopper.",
+    );
+    for (const p of this.pals.values()) p.rig.group.visible = true;
+    this.place({ x: 0, y: LEVELS.top, z: -67.1, face: Math.PI, yaw: 0 });
+    this.sync();
+    this.gl.domElement.focus({ preventScroll: true });
+    this.emit();
+  }
+  private stepJourney(j: RiverJourney, dt: number) {
+    const previous = j.chapter,
+      lit = j.glow;
+    j.step(dt, this.input.read(dt));
+    this.t += dt;
+    if (j.chapter !== previous) {
+      this.input.reset();
+      if (j.chapter === "cross") sfx.glim();
+    }
+    const key = j.chapter + (j.landed ? (j.hint ?? "") : "");
+    if (this.journeyKey !== key) {
+      this.journeyKey = key;
+      this.emit();
+    }
+    const look = this.port.hero().look;
+    this.post.fade = j.fade;
+    if (j.inRuin) {
+      this.updateGate(dt);
+      this.stepMood("ruin", dt);
+      this.post.tint.set(0.89, 0.98, 1.16);
+      this.post.glow = 0.28;
+      approach(j, this.camera, this.body, this.glim.group, this.friendKing, dt, look);
+    } else {
+      if (!this.river) {
+        this.river = new RiverStage();
+        this.gl.domElement.setAttribute(
+          "aria-label",
+          "Tåkebrygga i Bindingselva. Gå med stikken, WASD eller piltastene. Dra for å se deg rundt.",
+        );
+      }
+      if (j.landed && !this.landed) {
+        this.landed = true;
+        this.port.discoverDock();
+        this.input.reset();
+      }
+      if (j.glow > lit) sfx.glim();
+      this.post.tint.set(1, 1, 1.03);
+      this.post.glow = 0.36;
+      this.river.step(j, this.camera, this.body, this.glim.group, dt, look);
+    }
+    this.music.mood = 1;
+    this.music.update(!this.paused);
+  }
+
   battle: KingFight | null = null;
   private arena: KingStage | null = null;
   private challenger: Actor | null = null;
@@ -246,6 +374,7 @@ export class Adventure {
   startKing() {
     const king = this.actors.find((a) => a.home.station === KING);
     if (
+      this.journey ||
       !king?.data ||
       !king.figure ||
       !king.view ||
@@ -277,6 +406,7 @@ export class Adventure {
     for (const a of this.actors) a.group.visible = a === king;
     for (const p of this.pals.values()) p.rig.group.visible = false;
     if (this.friendKing) this.friendKing.visible = false;
+    if (this.gate) this.gate.root.visible = false;
     if (this.memoryCrown) this.memoryCrown.visible = false;
     this.set({ prompt: null, say: null, title: null, guiding: false, stick: null });
     this.emit();
@@ -435,6 +565,7 @@ export class Adventure {
 
   private gone = false;
   dispose() {
+    this.unloadRiver();
     this.arena?.dispose();
     this.gone = true;
     cancelAnimationFrame(this.raf); this.paused = true; this.watch.disconnect(); this.input.dispose(); this.post.dispose(); this.mirror(false); this.body.dispose();
@@ -471,7 +602,8 @@ export class Adventure {
     // without rendering the entire forest at the display refresh rate.
     if (this.battle?.frozen && now - this.last < 100) return;
     const real = (now - this.last) / 1000; this.last = now;
-    this.step(Math.min(0.05, Math.max(0.001, real))); this.draw();
+    this.step(Math.min(this.journey && !this.journey.landed ? 0.16 : 0.05, Math.max(0.001, real)));
+    this.draw();
     // Går det tregt i to sekunder, senkes kvaliteten ett hakk – flyt er viktigere enn pynt.
     if (!this.battle?.frozen && real < 0.4) {
       this.frames++;
@@ -493,6 +625,13 @@ export class Adventure {
   /** Én tegning av verden slik den står. */
   draw() {
     const h = this.hero, e = this.camera.position; shared.uTime.value = this.t; shared.uHero.value.set(h.x, h.y, h.z);
+    if (this.river && this.journey && !this.journey.inRuin) {
+      this.gl.info.reset();
+      shared.uHero.value.copy(this.body.group.position);
+      this.river.reflect(this.gl, this.camera, this.journey.time);
+      this.post.render(this.river.scene, this.camera, this.t);
+      return;
+    }
     if (this.room) {
       this.gl.info.reset();
       this.room.draw(this.body.group, this.post, this.host.clientWidth, this.host.clientHeight, this.t, this.closeUp);
@@ -508,6 +647,10 @@ export class Adventure {
 
   // ─── Ett steg ─────────────────────────────────────────────────────────────
   step(dt: number) {
+    if (this.journey) {
+      this.stepJourney(this.journey, dt);
+      return;
+    }
     if (this.battle) {
       this.stepKing(this.battle, this.input.read(dt), dt);
       return;
@@ -530,6 +673,7 @@ export class Adventure {
     this.stepActors(dt); this.stepGlim(dt); this.stepTreasure(dt); this.stepWorld(dt); this.stepPals(dt);
     this.stepLife(dt);
     this.stepLittleKing(dt);
+    this.updateGate(dt);
     this.findPrompt();
     if ((f.act || this.tapped(f.taps)) && !busy) this.act();
     this.stepCamera(f, dt);
@@ -665,7 +809,7 @@ export class Adventure {
           this.scene.add(this.memoryCrown);
         }
         this.memoryCrown.visible = true;
-        this.memoryCrown.position.set(c.x, c.y + 1.3 + 0.12 * Math.sin(this.t * 2), c.z);
+        this.memoryCrown.position.set(c.x + 3.62, c.y + 1.3 + 0.12 * Math.sin(this.t * 2), c.z);
         this.memoryCrown.rotation.y = this.t;
         a.group.visible = false;
         continue;
@@ -708,6 +852,7 @@ export class Adventure {
   // ─── Glimt ────────────────────────────────────────────────────────────────
   private throwGlim() { const g = this.glim, h = this.hero; if (g.out > 0) return; g.out = 0.62; g.dx = Math.sin(h.face); g.dz = Math.cos(h.face); g.x = h.x + g.dx * 0.6; g.y = h.y + 0.9; g.z = h.z + g.dz * 0.6; g.hit.clear(); sfx.glim(); this.body.kick(1.4); }
   private guideTo(): { x: number; z: number } | null {
+    if (riverOpen(this.view.world) && !this.port.hasDock()) return { x: 0, z: -71 };
     const open = this.view.scenes["forest"]!.filter((s) => s.state === "open"), next = open.find((s) => s.boss) ?? open[0], home = HOMES.find((x) => `adv:${x.station}` === next?.id), a = this.actors.find((x) => x.home === home);
     return a ? { x: a.c.x, z: a.c.z } : null;
   }
@@ -895,7 +1040,9 @@ export class Adventure {
         talking = a.bubble && this.t < a.bubbleAt,
         far = Math.hypot(this.hero.x - a.c.x, this.hero.z - a.c.z);
       const text = memory
-        ? "★ Soppkongens krone"
+        ? this.camera.aspect < 1
+          ? "★ Omkamp"
+          : "★ Soppkongens krone"
         : talking
           ? a.bubble
           : v.state === "locked"
@@ -906,17 +1053,37 @@ export class Adventure {
               ? `★ ${v.name}`
               : v.name;
       if (!text || (v.state === "done" && !talking && far > 12)) { a.tag.hidden = true; continue; }
-      this.pin(a.tag, a.c.x, top, a.c.z, talking ? 26 : king ? 34 : 24, text, `adv-tag${talking ? " adv-tag--say" : ""}${v.state === "done" ? " is-done" : v.state === "locked" ? " is-asleep" : " is-open"}${v.boss ? " is-boss" : ""}`);
+      this.pin(
+        a.tag,
+        memory ? this.memoryCrown!.position.x : a.c.x,
+        top,
+        a.c.z,
+        talking ? 26 : king ? 34 : 24,
+        text,
+        `adv-tag${talking ? " adv-tag--say" : ""}${v.state === "done" ? " is-done" : v.state === "locked" ? " is-asleep" : " is-open"}${v.boss ? " is-boss" : ""}`,
+      );
     }
   }
 
   // ─── Det han kan gjøre akkurat her ────────────────────────────────────────
   private findPrompt() {
     if (this.hud.cinema || this.focus || this.board || this.mirrorOn) { this.set({ prompt: this.board ? { id: "leave-board", label: "Gå av brettet" } : null }); return; }
+    if (this.gate?.root.visible && nearGate(this.hero.x, this.hero.z)) {
+      this.set({
+        prompt: { id: "river", label: "Gå gjennom portalen", note: "Bindingselva · Verden 2" },
+      });
+      return;
+    }
     const h = this.hero; let best: Prompt | null = null, near = 9;
     for (const a of this.actors) {
       const v = a.view; if (!v || !a.data) continue;
-      const king = a.c.temper === "king", d = Math.hypot(h.x - a.c.x, h.z - a.c.z); if (d > this.gap(a) + 1.5 || d > near || Math.abs(h.y - a.c.y) > 2.4) continue; near = d;
+      const king = a.c.temper === "king",
+        d = Math.hypot(
+          h.x - (king && this.memoryCrown?.visible ? this.memoryCrown.position.x : a.c.x),
+          h.z - a.c.z,
+        );
+      if (d > this.gap(a) + 1.5 || d > near || Math.abs(h.y - a.c.y) > 2.4) continue;
+      near = d;
       best = v.state === "locked"
         ? { id: "", label: king ? "Soppkongen sover" : "Den sover ennå", locked: true, note: king ? this.kingNote() : "Slå de som er våkne først, så våkner den." }
         : { id: v.id, label: v.kind === "puzzle" ? (v.state === "done" ? "Øv på gåten" : "Løs gåten") : v.state === "done" ? `Omkamp mot ${v.name}` : v.boss ? "Utfordre Soppkongen" : `Spill mot ${v.name}` };
@@ -933,14 +1100,43 @@ export class Adventure {
   private tapped(taps: { x: number; y: number }[]): boolean {
     if (!taps.length) return false; const r = this.host.getBoundingClientRect(), t = taps[0]!, x = ((t.x - r.left) / r.width) * 2 - 1, y = -((t.y - r.top) / r.height) * 2 + 1;
     if (this.board) { this.tapBoard(x, y); return false; }
+    if (this.memoryCrown?.visible && this.hero.z < -61) {
+      const pt = this.v3.copy(this.memoryCrown.position).project(this.camera);
+      if (pt.z < 1 && Math.hypot((pt.x - x) * this.camera.aspect, pt.y - y) < 0.16) {
+        this.rematchKing();
+        return false;
+      }
+    }
+    if (this.gate?.root.visible && this.hero.z < -61) {
+      const pt = this.v3.copy(this.gate.root.position).project(this.camera);
+      if (pt.z < 1 && Math.hypot((pt.x - x) * this.camera.aspect, pt.y - y) < 0.35) {
+        this.travelRiver();
+        return false;
+      }
+    }
     let best: Actor | null = null, near = 0.16;
     for (const a of this.actors) { if (!a.data || !a.view || a.view.state === "locked") continue; const v = this.v3.set(a.c.x, a.c.y + a.data.tall * 0.55, a.c.z), d3 = v.distanceTo(this.camera.position); if (d3 > 20) continue; v.project(this.camera); if (v.z > 1) continue; const d = Math.hypot((v.x - x) * this.camera.aspect, v.y - y), reach = Math.max(0.11, (a.data.tall * 1.1) / d3); if (d < reach && d < near + reach) { near = d; best = a; } }
     if (best) { this.seek = { a: best, t: 0 }; return false; }
     for (const [id, p] of this.pals) { const v = this.v3.set(p.x, p.y + 0.8, p.z), d3 = v.distanceTo(this.camera.position); v.project(this.camera); if (v.z < 1 && Math.hypot((v.x - x) * this.camera.aspect, v.y - y) < 1.4 / d3) { this.port.act(`friend:${id}`); return false; } }
     return false;
   }
+  rematchKing() {
+    const a = this.actors.find((o) => o.home.station === KING);
+    if (
+      a?.view?.state === "done" &&
+      this.memoryCrown?.visible &&
+      !this.focus &&
+      !this.journey &&
+      !this.hud.cinema
+    )
+      this.meet(a);
+  }
   act() {
     const p = this.hud.prompt; if (!p || p.locked) { if (p?.locked) sfx.wrong(); return; }
+    if (p.id === "river") {
+      this.travelRiver();
+      return;
+    }
     if (p.id === "lantern") { this.run = { left: LANTERN.seconds, got: new Set() }; for (const l of this.lights) l.mesh.visible = true; sfx.gold(); this.say("Go, go, go! Follow the lights!", 3); return; }
     if (p.id === "board") { this.enterBoard(); return; }
     if (p.id === "leave-board") { this.leaveBoard(); return; }
