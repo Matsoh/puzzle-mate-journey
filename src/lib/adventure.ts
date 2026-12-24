@@ -148,7 +148,7 @@ const isFind = (id: string): boolean => {
   return m[2] === "bell" ? /^\d+$/.test(m[3]!) && String(Number(m[3])) === m[3] && Number(m[3]) < t.bells : t.gold.includes(m[3]!);
 };
 
-type Holder = { coins: number; adventure?: AdventureState | undefined };
+type Holder = { coins: number; adventure?: AdventureState | undefined; /** Mynter vunnet ved brettet i alt – maten til Alf (src/adventure/alf.ts). */ alfFood?: number | undefined };
 
 /** The stored adventure, or a fresh one when nothing sensible is stored. */
 export function adventureOf(p: { adventure?: AdventureState | undefined }): AdventureState {
@@ -225,7 +225,7 @@ export const coinsToNext = (a: AdventureState): number => (finished(a) || bossAw
 export function withChessCoins<T extends Holder>(p: T, n: number): T {
   if (!(n > 0)) return p;
   const a = adventureOf(p);
-  return { ...p, coins: p.coins + n, adventure: finished(a) ? a : { ...a, coins: a.coins + n } };
+  return { ...p, coins: p.coins + n, adventure: finished(a) ? a : { ...a, coins: a.coins + n }, alfFood: (p.alfFood ?? 0) + n };
 }
 
 const ALL: Map<string, { def: StationDef | BossDef; world: WorldDef; index: number }> = new Map();

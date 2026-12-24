@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as RPointer } from "react";
 import { Camera, Compass, Hand, House, Map as MapIcon, Menu, Shirt, Sparkles, RotateCcw, RotateCw, ZoomIn, ZoomOut, X } from "lucide-react";
 import type { Adventure, Hud } from "@/adventure/scene/game";
+import type { AlfView } from "@/adventure/alf";
 import { GOLD } from "@/adventure/gaffelskogen";
 import { lastSpot, rememberSpot, setPlace, takeResult, takeWish } from "@/adventure/session";
 import { RiverHud } from "./RiverHud";
@@ -64,6 +65,9 @@ export function AdventureMount({ active, act, open, onFail }: { active: boolean;
             lastBank: () => adventureOf(getProgress()).riverBank ?? 0,
             discoverBank: (i) => updateProgress((p) => discoverBank(p, i)),
           takeResult,
+          alf: () => getProgress().alf,
+          saveAlf: (s) => updateProgress((x) => ({ ...x, alf: s })),
+          alfFood: () => getProgress().alfFood ?? 0,
           reduced: matchMedia("(prefers-reduced-motion: reduce)").matches,
         }, heroes, lastSpot());
         g.onLost = () => { const now = performance.now(), again = now - lostAt.current < 60_000; lostAt.current = now; if (again) failRef.current(); else setRound((n) => n + 1); };
@@ -198,6 +202,7 @@ function AdventureHud({ game, busy, trying }: { game: Adventure; busy: boolean; 
       {hud.cinema && !hud.banner && <button type="button" className="adv-skip" onClick={() => game.skip()}>Hopp over</button>}
       {menu && <AdventureMenu game={game} onClose={() => setMenu(false)} onWardrobe={() => { setMenu(false); setWard(true); }} />}
       {ward && <Wardrobe game={game} trying={trying} onClose={() => setWard(false)} />}
+      {hud.alf && <AlfCard alf={hud.alf} onClose={() => game.closeAlf()} />}
     </div>
   );
 }
@@ -316,6 +321,31 @@ function Wardrobe({ game, trying, onClose }: { game: Adventure; trying: { curren
             : <button type="button" className="ward__buy" disabled={p.coins < tried.price} onClick={purchase} data-testid="ward-buy">{p.coins < tried.price ? `Mangler ${tried.price - p.coins} mynter til ${tried.name}` : <>Kjøp {tried.name} · <i className="adv-coin" aria-hidden /> {tried.price}</>}</button>
           : <p>Prøv flere ting sammen. Du beholder bare det du eier når du lukker garderoben.</p>}
       </footer>
+    </div>
+  );
+}
+
+/** Kortet om Alf: hvordan han har det, hva han har lært og dagboka hans. Alt her er noe han selv har gjort. */
+function AlfCard({ alf, onClose }: { alf: AlfView; onClose: () => void }) {
+  useEffect(() => { const f = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", f); return () => window.removeEventListener("keydown", f); }, [onClose]);
+  const MOOD = { glad: "glad", rolig: "rolig", sulten: "sulten", trøtt: "trøtt", sover: "sover", puppe: "i puppen" } as const;
+  return (
+    <div className="adv-menu" role="dialog" aria-modal="true" aria-label="Alf" onClick={onClose} data-testid="alf-card">
+      <div className="adv-menu__card alf-card" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="adv-round adv-menu__close" onClick={onClose} aria-label="Lukk"><X /></button>
+        <p className="alf-card__eyebrow">👾 Skapning fra Goblin-verdenen · et eksperiment</p>
+        <h2>Alf</h2>
+        <p className="alf-card__now">Dag {alf.day} · {alf.stage ? `${alf.stage}. forvandling` : "nyfødt"} · {MOOD[alf.mood]} · han {alf.doing}</p>
+        <div className="alf-card__grid">
+          <p><b>{alf.berries}</b><span>stjernebær</span><small>Du gir ham bær ved å vinne i sjakk</small></p>
+          <p><b>{alf.growth}/{alf.need}</b><span>til neste forvandling</span><small>{alf.stage ? `Tydeligst nå: ${alf.body}` : "Kroppen formes av det han gjør"}</small></p>
+          <p><b>{alf.pieces}/{alf.cap}</b><span>biter i byggverket</span><small>{alf.works > 1 ? `${alf.works} byggverk står i skogen` : "Hans første byggverk"}</small></p>
+          <p><b>{alf.habits}</b><span>vaner han har lært</span><small>{alf.brain[1]} % vane · {alf.brain[2]} % prøver seg fram · {alf.brain[0]} % instinkt</small></p>
+        </div>
+        <h3><Sparkles /> Dagboka</h3>
+        <ul className="alf-card__diary">{alf.diary.length ? alf.diary.map((d, i) => <li key={i}>{d}</li>) : <li>Ingenting har skjedd ennå.</li>}</ul>
+        <p className="adv-menu__rule">Ingen bestemmer hva Alf gjør, hva han blir til eller hva han bygger – ikke vi heller. Han lærer av sitt eget liv.</p>
+      </div>
     </div>
   );
 }

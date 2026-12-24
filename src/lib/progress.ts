@@ -42,6 +42,9 @@ export type Progress = {
   adventure?: import("./adventure").AdventureState;
   /** Garderoben: kjøpte farger og gjenstander til helten, og hva han har på seg. Se wardrobe.ts. */
   closet?: import("./wardrobe").Closet;
+  /** Alf, eksperimentet som lever i Gaffelskogen (src/adventure/alf.ts), og maten hans: mynter vunnet ved brettet i alt. */
+  alf?: import("@/adventure/alf").AlfState;
+  alfFood?: number;
   /** Village saves are scoped to the signed-in player. */
   village?: Record<string, string>;
   villageHero?: import("./village").VillageHero;

@@ -702,3 +702,15 @@
   .ward__grid--coats .ward-tile small { justify-self: center; }
   .ward__grid--coats .ward-icon, .ward-coat { display: none; }
 }
+
+/* Alf – kortet om eksperimentet som lever i Gaffelskogen. */
+.alf-card__eyebrow { font-size: 12px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: #9fe8d0; }
+.alf-card__now { margin-top: 4px; font-size: 15px; color: #d7efe6; }
+.alf-card__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
+.alf-card__grid p { display: grid; gap: 1px; padding: 12px 14px; border-radius: 16px; background: #ffffff12; }
+.alf-card__grid b { font-size: 24px; font-weight: 900; color: #ffd98a; line-height: 1.1; }
+.alf-card__grid span { font-size: 13px; font-weight: 700; }
+.alf-card__grid small { font-size: 11.5px; color: #b9d8cd; }
+.alf-card__diary { display: grid; gap: 6px; font-size: 14px; color: #e6f4ee; }
+.alf-card__diary li { padding-left: 12px; border-left: 2px solid #ffd98a55; }
+@media (max-height: 460px) { .alf-card__grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } .alf-card__grid small { display: none; } }

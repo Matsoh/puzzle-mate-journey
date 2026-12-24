@@ -36,6 +36,9 @@ import {
   pathDistance,
   type Area,
 } from "../gaffelskogen";
+import { ALF_PLACES, alfRoad } from "../gaffelskogen";
+import { TICK_SECONDS, alfFooting, alfOf, alfView, greeted, newAlf, tick as alfTick, wake, type AlfState, type AlfView, type AlfWorld } from "../alf";
+import { AlfRig } from "./alf";
 import { Ground } from "../ground";
 import { Input } from "../input";
 import type { LastResult, Spot } from "../session";
@@ -69,11 +72,17 @@ export type Port = {
   lastBank: () => number;
   discoverBank: (bank: number) => void;
   takeResult: () => LastResult | null;
+  /** Alf (se ../alf.ts): det som er lagret om ham, lagring, og maten hans – mynter vunnet ved brettet i alt. */
+  alf: () => unknown;
+  saveAlf: (s: AlfState) => void;
+  alfFood: () => number;
   reduced: boolean;
 };
 export type Prompt = { id: string; label: string; note?: string; locked?: boolean };
 export type Banner = { kind: "star" | "gold" | "gate" | "bells"; title: string; sub: string; elo?: { before: number; after: number }; coins?: number };
 export type Hud = {
+  /** Kortet om Alf, når helten har hilst på ham. */
+  alf: AlfView | null;
   ready: boolean; area: string; title: { name: string; sub: string } | null; prompt: Prompt | null; banner: Banner | null; say: string | null;
   bells: number; gold: number; timer: { left: number; got: number; of: number } | null; board: { round: number; hops: number } | null; guiding: boolean; cinema: boolean; stick: { x: number; y: number; dx: number; dy: number } | null; pad: boolean;
 };
@@ -101,7 +110,7 @@ const HABITS: Record<string, string[]> = {
 const CHATS = ["Så du det trekket?", "Bla, bla, bla!", "Hihi!", "♪ ♫ ♪", "Han er god, han der."], ANSWERS = ["Ja, ja!", "Næh!", "Hihi.", "Sier du det?", "♪"];
 
 export class Adventure {
-  readonly hud: Hud = { ready: false, area: "", title: null, prompt: null, banner: null, say: null, bells: 0, gold: 0, timer: null, board: null, guiding: false, cinema: false, stick: null, pad: false };
+  readonly hud: Hud = { alf: null, ready: false, area: "", title: null, prompt: null, banner: null, say: null, bells: 0, gold: 0, timer: null, board: null, guiding: false, cinema: false, stick: null, pad: false };
   private readonly subs = new Set<() => void>();
   private readonly gl: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
@@ -165,6 +174,7 @@ export class Adventure {
     this.water = new Water(this.ground); this.water.uniforms.fogColor.value.copy(fog.color); this.water.uniforms.fogDensity.value = fog.density; this.scene.add(this.water.group);
     this.scene.add(this.fx.points, pollen(small ? 260 : 420), this.rays());
     this.life = new Life(this.ground, small); this.scene.add(this.life.group);
+    this.bornAlf();
 
     // Skattene.
     const bell = merge([
@@ -234,7 +244,7 @@ export class Adventure {
   pause(on: boolean) {
     if (on === this.paused) return;
     // Bildeflatene er det tyngste i minnet: de slippes mens et parti står åpent oppå skogen.
-    if (on) this.post.size(8, 8, 0, false); else this.resize();
+    if (on) { this.post.size(8, 8, 0, false); this.keepAlf(); } else this.resize();
     this.paused = on; this.input.enabled = !on; this.input.reset(); cancelAnimationFrame(this.raf);
     if (!on) { this.pending ??= this.port.takeResult(); this.sync(); this.last = performance.now(); this.slow = this.frames = 0; this.gl.domElement.focus({ preventScroll: true }); this.raf = requestAnimationFrame(this.frame); if (this.pending) this.homecoming(this.pending); }
   }
@@ -584,7 +594,7 @@ export class Adventure {
   dispose() {
     this.unloadRiver();
     this.arena?.dispose();
-    this.gone = true;
+    this.gone = true; this.keepAlf();
     cancelAnimationFrame(this.raf); this.paused = true; this.watch.disconnect(); this.input.dispose(); this.post.dispose(); this.mirror(false); this.body.dispose();
     this.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh || (o as THREE.Points).isPoints) { m.geometry.dispose(); for (const x of Array.isArray(m.material) ? m.material : [m.material]) x.dispose(); } });
     cells.length = 0; this.gl.dispose(); this.gl.forceContextLoss(); this.host.replaceChildren();
@@ -664,6 +674,8 @@ export class Adventure {
 
   // ─── Ett steg ─────────────────────────────────────────────────────────────
   step(dt: number) {
+    // Alf holder seg unna når Soppkongen kjemper.
+    this.alfRig.group.visible = !this.battle;
     if (this.journey) {
       this.stepJourney(this.journey, dt);
       return;
@@ -675,7 +687,7 @@ export class Adventure {
     this.t += dt; const f = this.input.read(dt), h = this.hero;
     if (f.pad !== this.hud.pad && f.pad) this.set({ pad: true });
     this.ground.tick(this.t, dt);
-    const scripted = this.runScript(dt), busy = scripted || !!this.focus || this.mirrorOn;
+    const scripted = this.runScript(dt), busy = scripted || !!this.focus || this.mirrorOn || !!this.hud.alf;
     if (this.board) this.stepBoard(f, dt);
     else {
       const look = this.port.hero().look, dir = busy ? { x: 0, z: 0 } : this.runTo(f, dt) ?? toWorld(this.rig, f.right, f.up);
@@ -688,7 +700,7 @@ export class Adventure {
     }
     if (f.recenter) recenter(this.rig, h);
     this.stepActors(dt); this.stepGlim(dt); this.stepTreasure(dt); this.stepWorld(dt); this.stepPals(dt);
-    this.stepLife(dt);
+    this.stepLife(dt); this.stepAlf(dt);
     this.stepLittleKing(dt);
     this.updateGate(dt);
     this.findPrompt();
@@ -723,6 +735,43 @@ export class Adventure {
   private gap(a: Actor) { return Math.max(1.9, (a.data?.tall ?? 1.5) * 0.55 + 1.1) * (a.c.temper === "king" ? 2.1 : 1); }
 
   private fence: { gate: string; until: number } | null = null; private fenceFx = 0;
+
+  // ─── Alf: eksperimentet som lever her ─────────────────────────────────────
+  private alf!: AlfState; private alfRig!: AlfRig; private alfWorld!: AlfWorld; private alfClock = 0; private alfSave = 30; private alfDirty = false;
+  private bornAlf() {
+    const foot = alfFooting(this.ground), now = Date.now();
+    this.alfWorld = { food: 0, areas: 1, home: ALF_PLACES.home, hubs: ALF_PLACES.hubs.map((i) => PATH[i]!), sites: ALF_PLACES.sites, road: alfRoad, walkable: foot.walkable, areaOf: (x, z) => AREAS.indexOf(areaAt(x, z)), hero: null, night: false };
+    this.alfRig = new AlfRig(foot.height, ALF_PLACES.sites); this.scene.add(this.alfRig.group, this.alfRig.works);
+    this.alfSee();
+    const raw = this.port.alf(), stored = raw ? alfOf(structuredClone(raw), ALF_PLACES.sites.length) : null;
+    this.alf = stored ?? newAlf(now % 2147483647, this.alfWorld, now);
+    // Han har levd videre mens ingen så på.
+    if (wake(this.alf, now, this.alfWorld) || !stored) this.keepAlf();
+  }
+  /** Det Alf kan vite om verden akkurat nå: maten fra sjakken, hvilke porter som er åpne, og om det er kveld. */
+  private alfSee() { const w = this.alfWorld, hour = new Date().getHours(); w.food = this.port.alfFood(); w.areas = 1 + GATES.filter((g) => this.open.has(g.id)).length; w.night = hour >= 20 || hour < 7; w.hero = this.hero ? { x: this.hero.x, z: this.hero.z } : null; }
+  private keepAlf() { this.alfDirty = false; this.alfSave = 45; this.alf.at = Date.now(); this.port.saveAlf(structuredClone(this.alf)); }
+  private stepAlf(dt: number) {
+    const rig = this.alfRig, h = this.hero; this.alfClock += dt;
+    if (this.alfClock >= TICK_SECONDS) {
+      this.alfClock = 0; this.alfSee();
+      const near = Math.hypot(h.x - rig.x, h.z - rig.z) < 30; let big = false;
+      for (const e of alfTick(this.alf, this.alfWorld)) {
+        if (e.type === "berries") this.fx.burst(Math.min(18, 6 + e.n * 2), rig.x, rig.head + 0.6, rig.z, 2.4, { kind: 2, color: 0xffd24a, size: 0.34, life: 1, gravity: 3 });
+        if (e.type === "eat" && near) { sfx.pop(); this.fx.burst(5, rig.x, rig.head, rig.z, 1.4, { kind: 2, color: 0xffe07a, size: 0.26, life: 0.5 }); }
+        if (e.type === "piece") { const top = rig.tops[e.work]; if (top) this.fx.burst(12, top.x, top.y + 0.5, top.z, 2, { kind: 2, color: 0xfff0a0, size: 0.3, life: 0.7 }); if (near) sfx.tile(4); }
+        if (e.type === "sing") { if (near) sfx.alf(e.notes); for (let i = 0; i < 4; i++) this.fx.add({ x: rig.x + (Math.random() - 0.5) * 0.6, y: rig.head + 0.2 + i * 0.18, z: rig.z, vy: 0.9, vx: (Math.random() - 0.5) * 0.5, kind: 2, color: e.kept ? 0x9ff5ff : 0xd8c9ff, size: 0.24, life: 1.2, drag: 0.4 }); }
+        if (e.type === "greet") { rig.hop(); if (near) sfx.pop(); }
+        if (e.type === "cocoon") { big = true; this.fx.burst(22, rig.x, rig.y + 0.7, rig.z, 2.4, { kind: 0, color: 0xfff1cf, size: 0.4, life: 0.9, drag: 1.2 }); }
+        if (e.type === "stage") { big = true; this.fx.burst(46, rig.x, rig.y + 0.9, rig.z, 4.2, { kind: 2, color: 0xffe07a, size: 0.42, life: 1.2 }); if (near) sfx.gold(); if (!this.hud.cinema) this.title("Alf har forvandlet seg", this.alf.diary.at(-1)?.text.split(". ").at(-1) ?? "", 5); }
+        if (e.type === "work") { big = true; if (!this.hud.cinema) this.title("Alf har bygget noe", "Ingen vet hva det er. Ikke han heller.", 5); }
+      }
+      this.alfDirty = true; if (big) this.keepAlf();
+    }
+    rig.update(this.alf, this.t, dt);
+    this.alfSave -= dt; if (this.alfDirty && this.alfSave <= 0) this.keepAlf();
+  }
+  closeAlf() { this.set({ alf: null }); }
   private react(events: HeroEvent[], look: HeroLook) {
     const h = this.hero, water = this.ground.waterAt(h.x, h.z), wading = water > h.y + 0.05;
     for (const e of events) {
@@ -1105,6 +1154,7 @@ export class Adventure {
         ? { id: "", label: king ? "Soppkongen sover" : "Den sover ennå", locked: true, note: king ? this.kingNote() : "Slå de som er våkne først, så våkner den." }
         : { id: v.id, label: v.kind === "puzzle" ? (v.state === "done" ? "Øv på gåten" : "Løs gåten") : v.state === "done" ? `Omkamp mot ${v.name}` : v.boss ? "Utfordre Soppkongen" : `Spill mot ${v.name}` };
     }
+    if (!best && Math.hypot(h.x - this.alfRig.x, h.z - this.alfRig.z) < 3.4 && Math.abs(h.y - this.alfRig.y) < 2.5) best = { id: "alf", label: "Hils på Alf", note: `Han ${alfView(this.alf).doing}` };
     if (!best) {
       if (!this.run && !this.port.finds().gold.has("lights") && !this.earned.has("lights") && Math.hypot(h.x - LANTERN.x, h.z - LANTERN.z) < 2) best = { id: "lantern", label: "Tenn lykta", note: `Rekk alle lysene på ${LANTERN.seconds} sekunder` };
       else if (Math.max(Math.abs(h.x - BOARD.x), Math.abs(h.z - BOARD.z)) < 6.6 && Math.abs(h.y - BOARD.y) < 1.6) best = { id: "board", label: "Prøv Springerbrettet", note: "Hopp som en springer og finn gaffelen" };
@@ -1156,6 +1206,7 @@ export class Adventure {
     }
     if (p.id === "lantern") { this.run = { left: LANTERN.seconds, got: new Set() }; for (const l of this.lights) l.mesh.visible = true; sfx.gold(); this.say("Go, go, go! Follow the lights!", 3); return; }
     if (p.id === "board") { this.enterBoard(); return; }
+    if (p.id === "alf") { this.wave(); greeted(this.alf); this.alfRig.hop(); sfx.alf(this.alf.song); this.fx.burst(10, this.alfRig.x, this.alfRig.head + 0.2, this.alfRig.z, 1.8, { kind: 2, color: 0xff9fd0, size: 0.3, life: 0.8 }); this.set({ alf: alfView(this.alf) }); this.keepAlf(); return; }
     if (p.id === "leave-board") { this.leaveBoard(); return; }
     const a = this.actors.find((x) => x.view?.id === p.id); if (a) this.meet(a);
   }

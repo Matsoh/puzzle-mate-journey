@@ -50,6 +50,8 @@ export const sfx = {
   flutter: (k = 1) => { for (let i = 0; i < 5; i++) setTimeout(() => noise(0.07, 0.05 * k, 1500, 700, 0.5), i * 55); },
   plop: (k = 1) => { note(420, { to: 110, dur: 0.14, vol: 0.09 * k, type: "sine" }); noise(0.16, 0.035 * k, 2400, 900); },
   pop: () => note(700, { to: 1250, dur: 0.07, vol: 0.06, type: "sine" }),
+  /** Alfs sang: tonene han selv har funnet på, som trinn i skalaen. */
+  alf: (notes: number[]) => notes.slice(0, 12).forEach((n, i) => note(PENTA[Math.max(0, Math.min(PENTA.length - 1, n))]! / 2, { at: i * 0.17, dur: 0.24, vol: 0.05, type: "triangle" })),
   buy: () => { [988, 1319, 1568, 2093].forEach((f, i) => note(f, { at: i * 0.06, dur: 0.2, vol: 0.07, type: "square" })); note(2637, { at: 0.26, dur: 0.5, vol: 0.06, type: "sine" }); },
   gold: () => [659, 988, 1319, 1976].forEach((f, i) => note(f, { at: i * 0.08, dur: 0.5, vol: 0.09, type: "sine" })),
 };

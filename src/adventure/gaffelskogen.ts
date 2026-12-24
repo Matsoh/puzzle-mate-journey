@@ -205,6 +205,23 @@ export const GOLD: Gold[] = [
 export const LIGHTS: { x: number; z: number; up: number }[] = [{ x: 27, z: -44.5, up: 1 }, ...STUMPS.map((s) => ({ x: s.x, z: s.z, up: 0.9 })), { x: 17.6, z: -47, up: 1 }];
 export const LANTERN = { x: 22.5, z: -41.5, seconds: 24 };
 
+/**
+ * Alf (se alf.ts): hvor han bor, hvor han kan bygge (x, z, område) og hvilke punkter på stien som er midten av hvert
+ * område. Stedene er flate, tørre og ligger unna stien, monstrene og skattene – en test passer på det.
+ */
+export const ALF_PLACES = {
+  home: [-24, 32] as const,
+  hubs: [2, 7, 14, 18] as const,
+  sites: [[-16, 44, 0], [-25, 11, 0], [-14, 12, 0], [18, -5, 1], [-29, -27, 1], [33, -15, 1], [-4, -37, 2], [12, -34, 2], [-22, -53, 2], [-24, -69, 3], [20, -61, 3]] as const,
+};
+/** Veien han går mellom to områder: langs stien, fra midten av det ene til midten av det andre. */
+export function alfRoad(from: number, to: number): number[] {
+  const a = ALF_PLACES.hubs[from] ?? 2, b = ALF_PLACES.hubs[to] ?? 2, out: number[] = [];
+  for (let i = a; i !== b; i += a < b ? 1 : -1) out.push(...PATH[i]!);
+  out.push(...PATH[b]!);
+  return out;
+}
+
 function solids(): Solid[] {
   const out: Solid[] = [];
   for (const m of MUSHROOMS) {
