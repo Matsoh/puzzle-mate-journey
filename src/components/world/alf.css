@@ -1,0 +1,105 @@
+.adv-menu.alf-book {
+  color: #fff5d9;
+  background: transparent;
+  grid-template-columns: 1fr min(46%, 464px);
+  grid-template-rows: minmax(0, 1fr);
+  padding: 0;
+  place-items: stretch;
+  touch-action: auto;
+}
+
+.alf-glade {
+  display: grid;
+  justify-items: center;
+  align-items: end;
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.alf-glade:active {
+  cursor: grabbing;
+}
+.alf-controls {
+  display: flex;
+  border: 1px solid #ffefad5c;
+  border-radius: 42px;
+  background: #102c29d9;
+  box-shadow: 0 4px 18px #04211a40;
+}
+.alf-controls button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 42px;
+  color: #fff3d2;
+  cursor: pointer;
+  border-radius: 50%;
+}
+.alf-controls button:hover,
+.alf-controls button[aria-pressed="true"] {
+  color: #ffdb81;
+}
+.alf-controls svg {
+  height: 19px;
+  width: 19px;
+}
+.alf-book .alf-card {
+  width: 100%;
+  border-radius: 0;
+  border-left: 1px solid #e4c78066;
+  padding: 32px clamp(16px, 2.6vw, 34px) max(30px, env(safe-area-inset-bottom));
+  background: linear-gradient(153deg, #1c4944f7, #0a2829fa 43%, #091e24);
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+.alf-book .alf-close {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  right: 12px;
+  z-index: 1;
+  background: #0a2626d9;
+  border: 1px solid #ffe5a457;
+}
+.alf-book .alf-card__eyebrow {
+  color: #f3cd81;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  padding-right: 38px;
+}
+.alf-book h2 {
+  font:
+    800 42px/1.08 Georgia,
+    serif;
+  margin: 6px 0;
+}
+.alf-book .alf-card__grid p {
+  border: 1px solid #b5e9c81f;
+  background: #7cbe9d13;
+}
+.alf-book .alf-brain {
+  background: #051e20;
+  border: 1px solid #7aaf9761;
+}
+@media (max-width: 659.98px) and (orientation: portrait) {
+  .adv-menu.alf-book {
+    grid-template-columns: 1fr;
+    grid-template-rows: 51% minmax(0, 1fr);
+  }
+  .alf-book .alf-card {
+    border-left: none;
+    border-top: 1px solid #e4c78077;
+    padding-top: 18px;
+  }
+  .alf-book h2 {
+    font-size: 32px;
+  }
+}
+@media (max-height: 535px) {
+  .alf-book .alf-card__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .alf-controls button {
+    height: 36px;
+  }
+}

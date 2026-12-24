@@ -41,6 +41,7 @@ import { TICK_SECONDS, alfFooting, alfOf, alfView, greeted, newAlf, shapeOf, tic
 /** Det Alf drømmer om, som et lite tegn i tankebobla. */
 const DREAMS: Record<string, string> = { rest: "💤", eat: "⭐", roam: "👣", gather: "🔎", build: "🧱", sing: "🎵", greet: "👋" };
 import { AlfRig } from "./alf";
+import { AlfGlade } from "./alf-glade";
 import { Ground } from "../ground";
 import { Input } from "../input";
 import type { LastResult, Spot } from "../session";
@@ -611,6 +612,8 @@ export class Adventure {
   dispose() {
     this.unloadRiver();
     this.arena?.dispose();
+    this.alfGlade?.dispose();
+    this.alfRig.dispose();
     this.gone = true; this.keepAlf();
     cancelAnimationFrame(this.raf); this.paused = true; this.watch.disconnect(); this.input.dispose(); this.post.dispose(); this.mirror(false); this.body.dispose();
     this.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh || (o as THREE.Points).isPoints) { m.geometry.dispose(); for (const x of Array.isArray(m.material) ? m.material : [m.material]) x.dispose(); } });
@@ -675,6 +678,11 @@ export class Adventure {
       shared.uHero.value.copy(this.body.group.position);
       this.river.reflect(this.gl, this.camera, this.journey.time);
       this.post.render(this.river.scene, this.camera, this.t);
+      return;
+    }
+    if (this.alfGlade) {
+      this.gl.info.reset();
+      this.alfGlade.draw(this.alfRig, this.post, Math.max(1, this.host.clientWidth), Math.max(1, this.host.clientHeight), this.t);
       return;
     }
     if (this.room) {
@@ -789,12 +797,32 @@ export class Adventure {
       }
       this.alfDirty = true; if (big) this.keepAlf();
     }
-    rig.update(this.alf, this.t, dt);
+    this.alfGlade?.step(dt);
+    rig.update(this.alf, this.t, dt, h, !!this.alfGlade, this.port.reduced);
+    if (this.alfGlade && this.alfClock === 0) this.set({ alf: alfView(this.alf) });
     // Tankebobla når han drømmer.
     const dreamt = this.alfDream; if (dreamt && this.t < dreamt.until && this.alf.doing === "rest") this.pin(this.alfTag, rig.x, rig.head + 0.55, rig.z, 30, dreamt.text, "adv-tag adv-tag--say"); else this.alfTag.hidden = true;
     this.alfSave -= dt; if (this.alfDirty && this.alfSave <= 0) this.keepAlf();
   }
-  closeAlf() { this.set({ alf: null }); }
+  private alfGlade: AlfGlade | null = null;
+  // Å se i boka fra menyen er ikke en hilsen og gir ingen endring i vennskap.
+  showAlf() {
+    if (this.alfGlade || this.journey || this.battle || this.room) return;
+    this.alfGlade = new AlfGlade(this.port.reduced);
+    this.tags.hidden = true;
+    this.input.reset();
+    this.set({ alf: alfView(this.alf) });
+  }
+  turnAlf(angle: number) { if (this.alfGlade) this.alfGlade.angle += angle; }
+  zoomAlf(on: boolean) { if (this.alfGlade) this.alfGlade.zoom = on; }
+  closeAlf() {
+    this.alfGlade?.dispose();
+    this.alfGlade = null;
+    this.tags.hidden = false;
+    this.input.reset();
+    this.set({ alf: null });
+    this.gl.domElement.focus({ preventScroll: true });
+  }
   private react(events: HeroEvent[], look: HeroLook) {
     const h = this.hero, water = this.ground.waterAt(h.x, h.z), wading = water > h.y + 0.05;
     for (const e of events) {
@@ -1229,7 +1257,7 @@ export class Adventure {
     }
     if (p.id === "lantern") { this.run = { left: LANTERN.seconds, got: new Set() }; for (const l of this.lights) l.mesh.visible = true; sfx.gold(); this.say("Go, go, go! Follow the lights!", 3); return; }
     if (p.id === "board") { this.enterBoard(); return; }
-    if (p.id === "alf") { this.wave(); greeted(this.alf); this.alfRig.hop(); sfx.alf(this.alf.song); this.fx.burst(10, this.alfRig.x, this.alfRig.head + 0.2, this.alfRig.z, 1.8, { kind: 2, color: 0xff9fd0, size: 0.3, life: 0.8 }); this.set({ alf: alfView(this.alf) }); this.keepAlf(); return; }
+    if (p.id === "alf") { this.wave(); greeted(this.alf); this.alfRig.hop(); sfx.alf(this.alf.song); this.fx.burst(10, this.alfRig.x, this.alfRig.head + 0.2, this.alfRig.z, 1.8, { kind: 2, color: 0xff9fd0, size: 0.3, life: 0.8 }); this.showAlf(); this.keepAlf(); return; }
     if (p.id === "leave-board") { this.leaveBoard(); return; }
     const a = this.actors.find((x) => x.view?.id === p.id); if (a) this.meet(a);
   }

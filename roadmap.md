@@ -409,3 +409,18 @@
 - Frie voktere tenner hver sin krystall ved Elveborgen. Velg en som reisefølge eller bruk «Øv» på Elvekartet for en vennskapskamp uten ny belønning. «Utforsk i fred» lar spilleren gå den samme stien uten kamp. Valg av følge og fredelig tur gjelder denne reisen. Frigjorte voktere lagres.
 - Porten er fortsatt stengt. Elvetrollet og sjakkstasjonene i verden 2 er egne steg. Sjakkmotorer, botenes tidsbruk, Elo og belønningene fra vanlige partier er uendret.
 - Typesjekk, 540 tester i 50 filer og produksjonsbygg bestått. Testene dekker alle fem kampene, tidsfristen, sjakklinjene, lagring, vennskapskamper, krystaller og grafikkbudsjett. Prøvespilt med Mike og Fluffy i lokal nettleser med testprofiler på stor og smal skjerm. Gjenstår å teste på fysisk mobil og med innlogget konto i Lovable.
+
+## 57. Skogstrollet Alf
+
+- Alf har fått en kropp i 3D inspirert av bildet Mattias la ved. Store spisse ører, hvit hårtopp, øyne med fargespill, fregner, smil, nålestripet dress, vest, slips, lenke og sko. Lyset i brosjen følger humøret. Han blunker, ser mot helten, nikker, går, hilser og sover.
+- To øyne og to bein gir ham en fast silhuett. Etter forvandlinger endres størrelsen på øynene, lengden på beina, armene, hårkammen, kroppsformen, lysflekkene, halen og hornene. Eksisterende liv, hjernen, drømmene, sangen, byggverkene og lagringsformatet er beholdt.
+- I Gaffelskogen kan du hilse på Alf på vanlig måte eller velge «Se Alf i skoglysningen» i menyen. Menyvalget viser kroppen og dagboka uten å gi en hilsen. Dra eller trykk på pilene for å snu ham. Forstørrelsesglasset gir nærbilde. Den lille fuglen er foreløpig en del av kulissene.
+- Én figur brukes både i skogen og i lysningen. Smådetaljer i hår og dress utelates på avstand. Ingen nye nedlastede modeller, teksturer eller lydfiler.
+- Typesjekk, 544 tester i 51 filer og produksjonsbygg bestod. Fire nye tester sjekker blant annet at livet bevares, at den gamle geometrien frigjøres og at både små og store gener gir gyldige modeller. Prøvespilt lokalt med Mike og Fluffy, hilsen, meny, zoom, rotasjon og retur. Stående og liggende mobilformat er sjekket i nettleser. Fysisk mobil og publisert Lovable er ikke testet.
+
+## 58. Forsøk med to tegn utenfor spillet
+
+- Kjør `bun scripts/alf-signals.ts`. To nyfødte nett låner hver to sanseinnganger og to valg. Bare avsenderen får vite hvilken side som er riktig. Bare mottakeren velger side etter å ha sett et tegn. Begge lærer av samme treff eller bom med Alfs eksisterende `teach`. Ingen av tegnene har en bestemt betydning på forhånd. Vanlig liv, vekst og drømmer er ikke med i testen.
+- Etter 2 000 runder for hvert av 64 par ble beregnet forventet treffandel 88,59 % med egen partner, 49,39 % med alle andre partnere, 50 % uten informasjon og 11,41 % med ombyttede tegn. Blant 61 par over 80 % brukte 31 det første tegnet for venstre, mens 30 brukte det andre. Forsøket er deterministisk. Prosentene regnes ut fra valgsannsynlighetene på begge sider med like stor vekt.
+- Tegnene, valgene og belønningen ble gitt av forsøket. Dette viser en lært kobling i en enkel oppgave, og sier foreløpig ingenting om hvordan Alf vil samarbeide med Tobias. Skriptet leser ingen spillerdata, kjøres separat og har ingen effekt i spillet.
+- Neste idé er å la fuglen og Alf lære å vise vei og teste om de kan gjenbruke eller endre tegnene når kartet eller partneren byttes.

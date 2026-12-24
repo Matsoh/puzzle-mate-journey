@@ -204,7 +204,7 @@ export const prefer = (s: AlfState, x: number[], mask = 127): number[] => odds(s
  * Læring. Koblingene som var med på et valg, styrkes når det gikk bedre enn han pleier å ha det, og svekkes når det
  * gikk dårligere – sterkest for de cellene som var mest aktive. `surprise` er forskjellen, `rate` hvor mye han tar inn.
  */
-function teach(s: AlfState, x: number[], mask: number, act: number, surprise: number, rate: number) {
+export function teach(s: AlfState, x: number[], mask: number, act: number, surprise: number, rate: number) {
   const { a, sum } = think(s, x), p = odds(s, sum, mask), blame = new Float64Array(s.cells);
   for (let i = s.from.length - 1; i >= 0; i--) {
     const f = s.from[i]!, t = s.to[i]!, w = s.w[i]!;

@@ -4,6 +4,7 @@ import type { Adventure, Hud } from "@/adventure/scene/game";
 import type { AlfView } from "@/adventure/alf";
 import { GOLD } from "@/adventure/gaffelskogen";
 import { lastSpot, rememberSpot, setPlace, takeResult, takeWish } from "@/adventure/session";
+import "./alf.css";
 import { RiverHud } from "./RiverHud";
 import { discoverDock, discoverBank, freeGuardian } from "@/lib/river";
 import { KingHud } from "./KingHud";
@@ -114,11 +115,16 @@ function AdventureHud({ game, busy, trying }: { game: Adventure; busy: boolean; 
   const [menu, setMenu] = useState(false);
   const [ward, setWard] = useState(() => takeWish() === "wardrobe");
   const pals = usePals().filter((x) => x.zone === 0);
-  useEffect(() => { game.input.enabled = !menu && !busy && !ward; if (menu || ward) game.input.reset(); }, [menu, busy, ward, game]);
+  const reading = !!hud.alf;
+  useEffect(() => {
+    game.input.enabled = !menu && !busy && !ward && !reading;
+    if (menu || ward || reading) game.input.reset();
+  }, [menu, busy, ward, game, reading]);
   const press = (name: "jump" | "glim" | "recenter") => ({
     onPointerDown: (e: RPointer<HTMLButtonElement>) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); game.input.button(name, true); },
     onPointerUp: () => game.input.button(name, false), onPointerCancel: () => game.input.button(name, false),
   });
+  if (hud.alf) return <AlfCard alf={hud.alf} game={game} />;
   if (game.journey) return <RiverHud game={game} journey={game.journey} press={press} />;
   if (game.battle) return <KingHud game={game} fight={game.battle} press={press} />;
   const v = adventureView(p, p.rating);
@@ -204,7 +210,6 @@ function AdventureHud({ game, busy, trying }: { game: Adventure; busy: boolean; 
       {hud.cinema && !hud.banner && <button type="button" className="adv-skip" onClick={() => game.skip()}>Hopp over</button>}
       {menu && <AdventureMenu game={game} onClose={() => setMenu(false)} onWardrobe={() => { setMenu(false); setWard(true); }} />}
       {ward && <Wardrobe game={game} trying={trying} onClose={() => setWard(false)} />}
-      {hud.alf && <AlfCard alf={hud.alf} onClose={() => game.closeAlf()} />}
     </div>
   );
 }
@@ -233,6 +238,7 @@ function AdventureMenu({ game, onClose, onWardrobe }: { game: Adventure; onClose
             <small>{a.riverDock ? "Reis til Tåkebrygga" : "Gå til portalen i ruinen"}</small>
           </button>
         )}
+        <button type="button" className="adv-menu__toggle" onClick={() => { onClose(); game.showAlf(); }}><Sparkles /> Se Alf i skoglysningen</button>
         <button type="button" className="adv-menu__toggle" onClick={onWardrobe}><Shirt /> Garderoben – klær, farger og utstyr</button>
         <h3>♞ Gullspringere</h3>
         <ul>{GOLD.map((g) => <li key={g.id} className={finds.gold.has(g.id) ? "is-found" : ""}><b>{finds.gold.has(g.id) ? "♞" : "?"}</b>{finds.gold.has(g.id) ? g.name : g.hint}</li>)}</ul>
@@ -341,15 +347,38 @@ function AlfBrain({ net }: { net: AlfView["net"] }) {
 }
 
 /** Kortet om Alf: hvordan han har det, hjernen hans og dagboka. Alt her er noe han selv har gjort. */
-function AlfCard({ alf, onClose }: { alf: AlfView; onClose: () => void }) {
-  useEffect(() => { const f = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", f); return () => window.removeEventListener("keydown", f); }, [onClose]);
+function AlfCard({ alf, game }: { alf: AlfView; game: Adventure }) {
+  const [zoom, setZoom] = useState(false);
+  const drag = useRef<{x: number; id: number} | null>(null);
+  useEffect(() => {
+    const close = (e: KeyboardEvent) => { if (e.key === "Escape") game.closeAlf(); };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [game]);
   const MOOD = { glad: "glad", rolig: "rolig", sulten: "sulten", trøtt: "trøtt", sover: "sover", puppe: "i puppen" } as const;
   const better = alf.then === null ? "Han er for ung til at vi kan si om han har blitt flinkere." : alf.now > alf.then + 0.02 ? "Valgene hans går bedre nå enn da han var nyfødt." : "Valgene hans går omtrent som da han var nyfødt.";
   return (
-    <div className="adv-menu" role="dialog" aria-modal="true" aria-label="Alf" onClick={onClose} data-testid="alf-card">
-      <div className="adv-menu__card alf-card" onClick={(e) => e.stopPropagation()}>
-        <button type="button" className="adv-round adv-menu__close" onClick={onClose} aria-label="Lukk"><X /></button>
-        <p className="alf-card__eyebrow">👾 Skapning fra Goblin-verdenen · et eksperiment</p>
+    <div className="adv-menu alf-book" role="dialog" aria-modal="true" aria-label="Alf" data-testid="alf-card">
+      <div className="alf-glade" onPointerDown={e => {
+        if (e.target !== e.currentTarget) return;
+        drag.current = { x: e.clientX, id: e.pointerId };
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }} onPointerMove={e => {
+        if (drag.current?.id !== e.pointerId) return;
+        game.turnAlf((e.clientX - drag.current.x) * .014);
+        drag.current.x = e.clientX;
+      }} onLostPointerCapture={() => { drag.current = null; }}>
+        <div className="alf-controls">
+          <button aria-label="Snu Alf mot venstre" onClick={() => game.turnAlf(-Math.PI / 4)}><RotateCcw /></button>
+          <button aria-label={zoom ? "Vis hele Alf" : "Se nærmere på Alf"} aria-pressed={zoom} onClick={() => { game.zoomAlf(!zoom); setZoom(!zoom); }}>
+            {zoom ? <ZoomOut /> : <ZoomIn />}
+          </button>
+          <button aria-label="Snu Alf mot høyre" onClick={() => game.turnAlf(Math.PI / 4)}><RotateCw /></button>
+        </div>
+      </div>
+      <button type="button" className="adv-round alf-close" onClick={() => game.closeAlf()} aria-label="Lukk" autoFocus><X /></button>
+      <div className="adv-menu__card alf-card">
+        <p className="alf-card__eyebrow">Skogstroll fra Goblin-verdenen</p>
         <h2>Alf</h2>
         <p className="alf-card__now">Dag {alf.day} · {alf.stage ? `${alf.stage}. forvandling` : "nyfødt"} · {MOOD[alf.mood]} · han {alf.doing}</p>
         <div className="alf-card__grid">
