@@ -1,5 +1,11 @@
 import * as T from "three";
 import { clamp, DURATION, PIER, RiverJourney, smooth } from "@/lib/river";
+import { LAST, riverFloor as H, riverX as X, blend, submerged } from "@/lib/river-path";
+import { fieldMaterial } from "./river-craft";
+import { trail } from "./river-trail";
+import { harbour } from "./river-harbour";
+import { wilds, grotto } from "./river-wilds";
+import { ruins, storm, monuments, pinCenter } from "./river-ruins";
 import { LEVELS } from "../gaffelskogen";
 import { GATE_Z } from "./river-gate";
 import { buildPier, buildWake, riverLights } from "./river-pier";
@@ -18,22 +24,22 @@ const center = new T.Vector3();
 // Fly back from the castle and descend onto the jetty. The last sample is
 // exactly the follow camera, so handing control back never snaps the view.
 const flight = new T.CatmullRomCurve3([
-  new T.Vector3(-4.5, 16, -59),
-  new T.Vector3(3, 18, -54),
-  new T.Vector3(7, 11, -41),
-  new T.Vector3(1, 5, -28),
-  new T.Vector3(-5, 3.1, -16),
-  new T.Vector3(-3, 6, -5),
-  new T.Vector3(-1, 6, 5),
+  new T.Vector3(-5, 29, -108),
+  new T.Vector3(11, 26, -94),
+  new T.Vector3(4, 19, -72),
+  new T.Vector3(-2, 16, -53),
+  new T.Vector3(1, 13, -36),
+  new T.Vector3(2, 9, -20),
+  new T.Vector3(-1, 6, -2),
   new T.Vector3(0, 4.05, 10.95),
 ]);
 const focus = new T.CatmullRomCurve3([
-  new T.Vector3(4, 18, -104),
-  new T.Vector3(4, 16, -104),
-  new T.Vector3(-4, 7, -85),
-  new T.Vector3(-4, 6, -66),
-  new T.Vector3(2, 7, -60),
-  new T.Vector3(3, 6, -53),
+  new T.Vector3(4, 25, -184),
+  new T.Vector3(4, 19, -184),
+  new T.Vector3(2, 12, -132),
+  new T.Vector3(-3, 7, -88),
+  new T.Vector3(4, 9, -78),
+  new T.Vector3(3, 6, -61),
   new T.Vector3(0, 3, -32),
   new T.Vector3(0, 2.25, -8.65),
 ]);
@@ -112,14 +118,33 @@ export class RiverStage {
   private prevYaw = 0;
   private prevPitch = 0;
   private quiet = false;
+  private stones: (k: number) => void;
+  private skiff: (t: number) => void;
+  private eyes: (t: number) => void;
+  private cave: (t: number) => void;
+  private lightning: (t: number, on: boolean) => number;
+  private fog = new T.FogExp2(0x485e89, 0.005);
+  private blue = new T.Color(0x485e89);
+  private teal = new T.Color(0x00708c);
+  private dusk = new T.Color(0x514678);
+  private orb = new T.PointLight(0xffb349, 2, 6, 1.5);
+  private daylight = new T.HemisphereLight(0xc3dfff, 0x796197, 1.43);
   constructor() {
-    this.scene.fog = new T.FogExp2(0x566897, 0.0066);
-    this.scene.add(new T.HemisphereLight(0xc3dfff, 0x796197, 1.43));
+    this.scene.fog = this.fog;
+    this.scene.add(this.daylight);
     const moon = new T.DirectionalLight(0x96dfff, 2.14);
     moon.position.set(-30, 46, -29);
     this.scene.add(moon);
     valley(this.scene, this.sky.clock);
     this.sky.mirrorShore();
+    const material = fieldMaterial();
+    this.stones = trail(this.scene, fieldMaterial(false));
+    this.skiff = harbour(this.scene, material);
+    this.eyes = wilds(this.scene, material);
+    this.cave = grotto(this.scene, material);
+    ruins(this.scene, material);
+    this.lightning = storm(this.scene);
+    this.scene.add(this.orb);
     buildPier(this.scene);
     riverLights(this.scene, this.sky.clock);
     this.wake = buildWake(this.scene);
@@ -137,9 +162,22 @@ export class RiverStage {
     if (body.group.parent !== this.scene) this.scene.add(body.group, glim);
     const { hero: h, yaw, pitch, time: t, glow } = trip;
     this.sky.clock.value = t * (trip.reduced ? 0.32 : 1);
-    this.shade.position.set(h.x, PIER.floor + 0.035, h.z);
+    const d = trip.depth,
+      y = H(d),
+      clock = this.sky.clock.value;
+    const below = submerged(d),
+      gloom = blend(d, 106, 114) - blend(d, 124, 135);
+    this.stones(trip.opening);
+    this.skiff(clock);
+    this.eyes(clock);
+    this.cave(clock);
+    const flash = this.lightning(clock, gloom > 0.52 && !trip.reduced);
+    this.fog.density = 0.005 + 0.048 * below + 0.022 * gloom;
+    this.fog.color.copy(this.blue).lerp(this.teal, below).lerp(this.dusk, gloom);
+    this.daylight.intensity = 1.43 - 0.41 * gloom + flash * 0.86;
+    this.shade.position.set(h.x, y + 0.067, h.z);
     this.shade.scale.set(0.56, 1, 0.36);
-    body.group.position.set(h.x, PIER.floor + h.y, h.z);
+    body.group.position.set(h.x, y + h.y, h.z);
     body.update(
       {
         vx: h.vx,
@@ -156,26 +194,42 @@ export class RiverStage {
       look,
     );
     // Round the back of the player smoothly at the left rail.
-    const turn = PI * smooth((-h.x - 1.64) / 1.45);
+    const turn = PI * smooth((X(d) - h.x - 1.64) / 1.45);
     this.pet.position.set(
       h.x - 1.09 * cos(turn),
-      PIER.floor + 0.04 + 0.28 * Math.abs(sin(t * 3.6)),
+      H(d - 0.46 - 0.69 * sin(turn)) + 0.07 + 0.28 * Math.abs(sin(t * 3.6)),
       Math.min(PIER.rear - 0.4, h.z + 0.46 + 0.69 * sin(turn)),
     );
     this.pet.rotation.y = PI + 0.46 * sin(t);
     const u = glow ? 1 - glow / 2.6 : 0,
       k = sin(u * PI);
+    const onPier = d <= 2;
+    const target = onPier ? 10.6 : Math.min(LAST, d + 6.2);
+    const tx = onPier ? -0.58 : X(target) - 0.48;
     glim.position.set(
-      h.x + 0.86 - 1.44 * k,
-      T.MathUtils.lerp(PIER.floor + 1.24 + 0.12 * sin(t * 3), 0.18, k ** 4) +
+      T.MathUtils.lerp(h.x + 0.86, tx, k),
+      T.MathUtils.lerp(y + 1.24 + 0.12 * sin(t * 3), onPier ? 0.18 : H(target) + 0.9, k ** 4) +
         1.4 * sin(2 * PI * u) ** 2,
-      T.MathUtils.lerp(h.z - 0.36, -10.6, k),
+      T.MathUtils.lerp(h.z - 0.36, -target, k),
     );
+    // Trace the pin just in front of the statues so the light stays visible.
+    if (trip.showingPin && glow > 0) {
+      const toKnight = blend(u, 0.22, 0.56),
+        toKing = blend(u, 0.6, 0.8);
+      const fly = blend(u, 0, 0.22) - blend(u, 0.8, 1);
+      center.copy(monuments.bishop).lerp(monuments.knight, toKnight).lerp(monuments.king, toKing);
+      center.x -= 0.85;
+      center.z += 0.72;
+      center.y += 2.25 + toKing * 1.7;
+      glim.position.lerp(center, fly);
+    }
+    this.orb.position.copy(glim.position);
+    this.orb.intensity = 1.9 + (trip.showingPin ? 34 : 12) * k;
     glim.rotation.set(0, t * 2.1 + u * PI * 4, 0.12 * sin(t * 22));
-    glim.scale.setScalar(1 + 0.45 * k);
+    glim.scale.setScalar(1 + (trip.showingPin ? 1.45 : 0.45) * k);
     this.sky.lamp.value.copy(glim.position);
     const { beast, wake } = this.wake;
-    beast.visible = wake.visible = glow > 0;
+    beast.visible = wake.visible = onPier && glow > 0;
     beast.position.set(17 * (u - 0.5), -1.39 + 1.29 * k, -11.8 + 0.7 * sin(u * PI * 2));
     beast.rotation.z = 0.13 * sin(t * 5);
     wake.position.set(-0.88, 0.046, -10.6);
@@ -188,8 +242,31 @@ export class RiverStage {
     // Keep the character in the lower third so the distant keep stays in view.
     const narrow = camera.aspect < 1,
       dist = narrow ? 5.94 : 6.6;
-    pos.set(h.x - dist * sin(yaw), 4.05 - pitch * 3.6, h.z + dist * cos(yaw));
-    aim.set(h.x + 13 * sin(yaw), 2.25 + pitch * 6, h.z - 13 * cos(yaw));
+    const active = blend(d, 0, 11);
+
+    // Look along bends and turn towards the pinned knight at the overlook.
+    const overlook = blend(d, 121, 130) - blend(d, 134, 145);
+    const follow = dist - active * (0.42 + 1.12 * below) + (narrow ? 5 : 1.05) * overlook;
+    const bend = trip.reduced ? 0 : Math.atan2(X(d) - X(d - follow), follow) * 0.84;
+    const angle = T.MathUtils.lerp(bend, Math.atan2(pinCenter.x - h.x, -pinCenter.z - d), overlook);
+    const turnYaw = yaw + angle;
+    const back = d - follow * cos(turnYaw);
+    const base = 2.79 + 0.48 * active + (narrow ? 2.25 : 0.52) * overlook;
+    // Lift just enough to see down both ramps into the cave. At its lowest
+    // point the normal camera sits inside the pocket, below the water ceiling.
+    let camY = y + base - pitch * 3.2;
+    for (let i = 1; i <= 6; i++) {
+      const fraction = i / 6;
+      camY = Math.max(camY, y + 1 + (H(d + (back - d) * fraction) - y - 0.36) / fraction);
+    }
+    const elev = Math.atan2(camY - y - 0.98, follow);
+    const pitchDown = elev - (0.176 + 0.025 * active) - pitch * 0.28;
+    pos.set(h.x - follow * sin(turnYaw), camY, -back);
+    aim.set(
+      h.x + 13 * sin(turnYaw),
+      camY - (follow + 13) * Math.tan(pitchDown),
+      h.z - 13 * cos(turnYaw),
+    );
     const p = clamp(trip.flight / (DURATION.flight + DURATION.title));
     if (!trip.reduced && p < 1) {
       const q = p * (1 + p - p * p);
@@ -204,7 +281,7 @@ export class RiverStage {
     this.prevPitch = pitch;
   }
   reflect(gl: T.WebGLRenderer, camera: T.PerspectiveCamera, time: number) {
-    this.sky.reflect(gl, camera, time, this.quiet);
+    if (camera.position.y > 0) this.sky.reflect(gl, camera, time, this.quiet);
   }
   // The shared avatar and Glimt are reattached to the forest before disposal.
   dispose() {

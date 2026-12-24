@@ -175,8 +175,8 @@ export function riverLights(scene: T.Scene, tick: T.IUniform<number>) {
   const r = rng(1307),
     xyz: number[] = [],
     colors: number[] = [];
-  for (let j = 0; j < 460; j++) {
-    xyz.push(r.range(-16, 16), r.range(0.3, 8), r.range(-62, 6));
+  for (let j = 0; j < 970; j++) {
+    xyz.push(r.range(-16, 16), r.range(0.3, 8), r.range(-177, 6));
     colors.push(...(j % 4 ? [0.12, 0.87, 1.02] : [1.6, 0.54, 0.09]));
   }
   const shape = new T.BufferGeometry();

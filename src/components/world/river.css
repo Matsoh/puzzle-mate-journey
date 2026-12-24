@@ -305,3 +305,170 @@
     animation: none;
   }
 }
+.river-toolbar .river-location {
+  border-radius: 16px;
+  text-align: left;
+  min-width: 0;
+  padding: 9px 13px;
+  max-width: 55%;
+}
+.river-location span {
+  min-width: 0;
+}
+.river-location strong {
+  font-size: clamp(15px, 2vw, 20px);
+  line-height: 1.08;
+}
+.river-location:hover {
+  border-color: #c5fff4;
+}
+.river-map {
+  margin: auto;
+  max-width: min(94vw, 430px);
+  width: 430px;
+  max-height: 94dvh;
+  overflow: auto;
+  pointer-events: auto;
+  padding: 18px 19px 15px;
+  border-radius: 26px;
+  color: #edfaff;
+  background:
+    radial-gradient(ellipse at 10% 32%, #1c455b, transparent 62%),
+    linear-gradient(142deg, #101c36, #081426);
+  box-shadow:
+    0 26px 90px #0009,
+    inset 0 0 0 4px #0c1a29;
+  border: 1px solid #98deee87;
+}
+.river-map::backdrop {
+  background: #020c1fba;
+  backdrop-filter: blur(5px);
+}
+.river-map header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px 12px;
+}
+.river-map header button {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #97ecf044;
+  border-radius: 50%;
+  color: #cff;
+}
+.river-map header small {
+  color: #a3e9ed;
+  text-transform: uppercase;
+  font-size: 10px;
+  letter-spacing: 0.15em;
+  font-weight: 800;
+}
+.river-map h2 {
+  color: #ffedbe;
+  font:
+    700 31px Georgia,
+    serif;
+}
+.river-route {
+  position: relative;
+  border-block: 1px solid #9ad3db3d;
+}
+.river-route > svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 96px;
+  height: 100%;
+  opacity: 0.89;
+}
+.river-route button {
+  display: flex;
+  position: relative;
+  width: 100%;
+  align-items: center;
+  height: 52px;
+  gap: 6px;
+  justify-content: space-between;
+  text-align: left;
+  padding: 0 7px 0 95px;
+  font-size: 15px;
+}
+.river-route button span {
+  display: grid;
+  place-items: center;
+  transform: translateX(-50%);
+  position: absolute;
+  background: #0e3647;
+  border: 1px solid #96f4e4;
+  color: #aef1f6;
+  border-radius: 50%;
+  width: 37px;
+  height: 37px;
+  box-shadow: 0 3px 11px #091927a6;
+}
+.river-route button[aria-current] {
+  color: #ffecaa;
+}
+.river-route button[aria-current] span {
+  color: #182a44;
+  background: #ffd482;
+  box-shadow: 0 0 18px #ffd97b69;
+  border-color: #fff4c3;
+}
+.river-route button:disabled {
+  color: #a2b5cb;
+}
+.river-route button:disabled span {
+  background: #253350;
+  color: #9baec3;
+  border-color: #71869f;
+}
+.river-route button > svg {
+  flex: none;
+}
+.river-route button:enabled:hover,
+.river-map header button:hover {
+  background: #86dfe814;
+}
+.river-map p {
+  padding: 14px 2px 0;
+  text-align: center;
+  font-size: 13px;
+  color: #bfdae3;
+}
+@media (max-width: 555px) {
+  .river-toolbar .river-location {
+    padding: 7px 10px;
+  }
+  .river-toolbar .river-location:first-child {
+    max-width: calc(100% - 222px);
+  }
+  .river-location strong {
+    font-size: 14px;
+  }
+  .river-location small {
+    letter-spacing: 0.12em;
+    font-size: 8px;
+    display: block;
+    margin-bottom: 3px;
+  }
+  .river-toolbar button:first-child:not(.river-location) {
+    padding: 6px 8px;
+    font-size: 11px;
+  }
+  .river-hint {
+    top: calc(75px + max(14px, env(safe-area-inset-top)));
+  }
+  .river-route button {
+    font-size: 14px;
+    padding-left: 86px;
+  }
+}
+@media (max-width: 370px) {
+  .river-toolbar .river-location:first-child {
+    max-width: calc(100% - 166px);
+  }
+}

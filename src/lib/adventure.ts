@@ -1,3 +1,4 @@
+import { BANKS } from "./river-path";
 // Eventyret – «Veien til 2000»: seks verdener, monstre å slå i sjakk, gåter å løse, en minisjef i
 // enden av hver verden og Kong Magnus (2000) i den siste. Ren logikk; testet i adventure.test.ts.
 //
@@ -130,6 +131,7 @@ export type AdventureState = {
   /** Reached by clearing full phases, never by losing a duel. */
   kingPhase?: 2 | 3;
   riverDock?: boolean;
+  riverBank?: number;
   /** The outfit he wears in the adventure. */
   wear?: OutfitId | null;
 };
@@ -162,7 +164,16 @@ export function adventureOf(p: { adventure?: AdventureState | undefined }): Adve
   const out: AdventureState = { v: 1, world, coins, cleared, ...(day ? { day } : {}), ...(Object.keys(finds).length ? { finds } : {}) };
   if (world === 1 && (a.kingPhase === 2 || a.kingPhase === 3) && bossAwake(out))
     out.kingPhase = a.kingPhase;
-  if (world > 1 && a.riverDock === true) out.riverDock = true;
+  if (world > 1 && a.riverDock === true) {
+    out.riverDock = true;
+    if (
+      typeof a.riverBank === "number" &&
+      Number.isInteger(a.riverBank) &&
+      a.riverBank > 0 &&
+      a.riverBank < BANKS.length
+    )
+      out.riverBank = a.riverBank;
+  }
   if (OUTFITS.some((o) => o.id === a.wear) && canWear(out, a.wear!)) out.wear = a.wear!;
   return out;
 }
@@ -373,7 +384,7 @@ export function adventureView(p: { adventure?: AdventureState | undefined }, str
   const next = finished(a) ? "Du har slått Kong Magnus. Du er en 2000-spiller!"
     : w.n === 2
       ? a.riverDock
-        ? "Du kan reise til Tåkebrygga fra menyen i Gaffelskogen."
+        ? "Reis til Tåkebrygga fra skogmenyen. Åpne elvekartet for å besøke kjente steder."
         : "Gå gjennom portalen bak Soppkongens trone i Gaffelskogen."
     : !w.scene ? `${w.name} åpner snart. Samle mynter i mellomtiden.`
     : awake ? `${w.boss.name} har våknet! Slå minisjefen for å komme videre.`

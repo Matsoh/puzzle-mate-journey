@@ -4,7 +4,7 @@ import type { Adventure, Hud } from "@/adventure/scene/game";
 import { GOLD } from "@/adventure/gaffelskogen";
 import { lastSpot, rememberSpot, setPlace, takeResult, takeWish } from "@/adventure/session";
 import { RiverHud } from "./RiverHud";
-import { discoverDock } from "@/lib/river";
+import { discoverDock, discoverBank } from "@/lib/river";
 import { KingHud } from "./KingHud";
 import { KING, kingVictory, savePhase } from "@/lib/king";
 import { MuteToggle } from "@/components/AppHeader";
@@ -61,6 +61,8 @@ export function AdventureMount({ active, act, open, onFail }: { active: boolean;
             victory: () => updateProgress((p) => kingVictory(p, today())),
             hasDock: () => adventureOf(getProgress()).riverDock === true,
             discoverDock: () => updateProgress((p) => discoverDock(p)),
+            lastBank: () => adventureOf(getProgress()).riverBank ?? 0,
+            discoverBank: (i) => updateProgress((p) => discoverBank(p, i)),
           takeResult,
           reduced: matchMedia("(prefers-reduced-motion: reduce)").matches,
         }, heroes, lastSpot());

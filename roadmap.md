@@ -364,3 +364,11 @@
 - Etter første ankomst lagres `adventure.riverDock`. Menyen i Gaffelskogen gir da hurtigreise til brygga. Portalen i ruinen spiller fortsatt hele reisen. Fra brygga går turen tilbake til ruinen eller landsbyen. Ingen nye mynter, XP eller endringer i Elo.
 - Dette er første del av verden 2. Området på den andre siden av elva, fiendene og sjakkoppgavene kommer i senere deler.
 - Kontrollert lokalt med typesjekk, 506 tester i 48 filer og produksjonsbygg. Testet begge avatarene, låst og åpen portal, dialog, hopp over, Glimt, retur, omkampmenyen og lagret hurtigreise i nettleser med lokale testprofiler. Sjekket mobil- og nettbrettstørrelser i nettleseren. Fysisk iPad og publisert Lovable-versjon gjenstår.
+
+## 53. Bindingselva fra Tåkebrygga til Elveborgen
+
+- Mike og Fluffy kan følge en sammenhengende vei langs elva. Send Glimt med F eller stjerneknappen på Tåkebrygga. Tolv runesteiner stiger fra vannet og fører til Den druknede landsbyen.
+- I Hviskeskogen blinker øyne mellom røttene. Fra hengebroen ved De tusen fossene går veien ned i Månegrotta, der fisk svømmer over lysende krystaller. I Skyggesumpen skimtes lyn mellom døde trær. Redusert bevegelse slår av lynet.
+- Ved De bundne ruinene kan spilleren sende Glimt langs en diagonal på et stort sjakkbrett. Løperen på b6 binder springeren på d4 til kongen på e3. Stillingen er kontrollert med chess.js. Elveborgen er siste stopp. Porten er stengt. Fiender, nye sjakkoppgaver og sjefskamp gjenstår.
+- Elvekartet viser sju steder og gir fri reise tilbake til besøkte steder. Månegrotta hører til fossene. Kartet setter reisen på pause. Escape lukker kartet. Høyeste besøkte stopp lagres i `adventure.riverBank` etter ankomst. Utforskning endrer ingen belønninger, sjakkmotorer, klokker eller Elo.
+- Typesjekk, 511 tester i 48 filer og produksjonsbygg bestått lokalt. Testene dekker blant annet kamera, ferdsel begge veier, kart, lagring og bindingen. Prøvd med Mike og Fluffy på lokale testprofiler i nettleser med brede og smale vinduer, inkludert retur til et lagret sted etter ny innlasting. Ingen testprofiler eller snarveier ligger i spillkoden. Ekte konto, fysisk iPad og publisert Lovable-versjon er ikke testet.

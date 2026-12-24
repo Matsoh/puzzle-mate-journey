@@ -39,6 +39,8 @@ varying vec4 coord;
 varying vec3 world;
 void main(){
  vec2 p=world.xz;
+ // The route passes through a rock-lined air pocket beneath the river.
+ if(p.y < -80. && p.y > -110. && abs(p.x-9.) < 5.2)discard;
  vec3 view=normalize(cameraPosition-world);
  float dist=distance(world,cameraPosition);
  vec2 q=p*vec2(.61,1.61)+vec2(.053,-.71)*tick;
@@ -58,7 +60,7 @@ void main(){
  col+=vec3(.032,.24,.35)*smoothstep(.935,1.,strip)*smoothstep(.42,.71,ft)*exp(-dist*.018);
  float g=length(p-glint.xz);
  col+=vec3(1.,.62,.12)*exp(-g*1.9)*1.7*max(0.,1.-glint.y*.34);
- gl_FragColor=vec4(mix(col,vec3(.097,.156,.263),smoothstep(48.,172.,dist)),1.);
+ gl_FragColor=vec4(mix(col,vec3(.097,.156,.263),smoothstep(60.,206.,dist)),1.);
 }`;
 
 // Render the skyline from below the surface to a small texture. Only the

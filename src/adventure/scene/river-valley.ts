@@ -14,7 +14,7 @@ function spruce(seed: number) {
   for (let i = 0; i < 5; i++) {
     const radius = 0.24 - i * 0.037,
       h = 0.39 - i * 0.026;
-    const part = new T.ConeGeometry(radius, h, 9, 1, true);
+    const part = new T.ConeGeometry(radius, h, 7, 1, true);
     const pos = part.attributes["position"]!;
     for (let k = 0; k < pos.count; k++)
       if (pos.getY(k) < 0) {
@@ -95,7 +95,7 @@ function keep(scene: T.Scene, r: Rng) {
     }
   };
   const land = new T.Group();
-  const island = tint(at(lump(r, 2, 0.14), 0, 0.26, 0, 0, 0, 0, [23, 7, 14]), 0x252c48);
+  const island = tint(at(lump(r, 2, 0.14), 0, 0.26, 0, 0, 0, 0, [23, 4.4, 12]), 0x252c48);
   stone.push(island, tint(slab(25, 11, 11).translate(1, 8, 0), 0x342940));
   for (let i = 0; i < 21; i++)
     stone.push(
@@ -110,34 +110,13 @@ function keep(scene: T.Scene, r: Rng) {
   tower(0.7, -3, 9, 15.1, 3.46, true);
   tower(5.2, -3.2, 12, 9.2, 1.46, true);
   tower(-4.3, -1.3, 10, 11.7, 1.34, true);
-  // The foot of the keep reaches the water with a lantern-lined stair.
-  for (let step = 0; step < 14; step++) {
-    const y = 5.1 - 0.38 * step,
-      z = 8.5 + step * 0.66;
-    stone.push(tint(new T.BoxGeometry(4.6, 0.52, 0.83).translate(0, y, z), 0x5a5678));
-    if (step % 4 === 0)
-      for (const side of [-1, 1]) {
-        stone.push(
-          tint(
-            new T.CylinderGeometry(0.14, 0.23, 1.2, 6).translate(side * 2.22, y + 0.56, z),
-            0x916567,
-          ),
-        );
-        lights.push(
-          tint(
-            new T.SphereGeometry(0.19, 6, 4).translate(side * 2.22, y + 1.23, z),
-            0xff833b,
-            2.42,
-          ),
-        );
-      }
-  }
   stone.push(tint(new T.BoxGeometry(5.1, 6.1, 3).translate(0, 6.04, 6.6), 0x121227));
   lights.push(tint(new T.TorusGeometry(1.42, 0.16, 6, 26).translate(0, 11.09, 6.1), 0xff9742, 2.8));
   for (let i = -1; i < 2; i++)
     lights.push(tint(new T.BoxGeometry(0.48, 4, 1).translate(i * 0.93, 6, 8.24), 0xff8825, 1.5));
   land.add(new T.Mesh(merge(stone), flames()), new T.Mesh(merge(lights), flames()));
-  land.position.set(4, 0, -104);
+  land.position.set(4, 0, -184);
+  land.scale.setScalar(1.5);
   scene.add(land);
 }
 
@@ -205,7 +184,7 @@ export function valley(scene: T.Scene, tick: T.IUniform<number>) {
   // Three ranges. Keep the valley open along the sightline from the pier to the castle.
   for (let i = 0; i < 58; i++) {
     const x = r.range(-220, 220),
-      d = r.range(150, 247),
+      d = r.range(228, 299),
       h = r.range(14, 33) + Math.min(1, Math.abs(x) / 120) * 31;
     cliff.push({
       x,
@@ -217,9 +196,13 @@ export function valley(scene: T.Scene, tick: T.IUniform<number>) {
     });
   }
   for (const side of [-1, 1]) {
-    for (let i = 0; i < 54; i++) {
-      const z = 22 - i * 3.12;
-      const edge = 12.9 - z * 0.18 + 2.6 * sin(z * 0.139 + side);
+    for (let i = 0; i < 61; i++) {
+      const z = 22 - i * 3.68;
+      const edge =
+        12.9 -
+        z * 0.18 +
+        2.6 * sin(z * 0.139 + side) +
+        (side === 1 ? 5 * Math.exp(-(((z + 20) / 9) ** 2)) : 0);
       const high = 3 + Math.pow(sin(z * 0.081 + side), 2) * 4;
       for (let j = 0; j < 3; j++) {
         const x = side * (edge + j * 13 + r.range(2, 6)),
@@ -235,7 +218,7 @@ export function valley(scene: T.Scene, tick: T.IUniform<number>) {
         });
         if (j < 2) {
           caps.push({ x, y: y * 0.72, z, s: [width * 0.79, y * 0.34, 5.8], c: r.pick(foliage) });
-          for (let l = 0; l < 5; l++)
+          for (let l = 0; l < 3; l++)
             addFir(
               x + r.range(-0.52, 0.52) * width,
               y * 0.66,
@@ -262,8 +245,9 @@ export function valley(scene: T.Scene, tick: T.IUniform<number>) {
   const waterfalls = [
     [-15, -24, 13, 4.1, 1],
     [22, -47, 18, 5.1, -1],
-    [-28, -76, 25, 4, 1],
-    [36, -91, 31, 6, -1],
+    [-17, -72, 25, 6, 1],
+    [21, -79, 25, 5.2, -1],
+    [29, -132, 20, 5, -1],
   ] as const;
   const falls = new T.ShaderMaterial({
     uniforms: { tick },
@@ -352,7 +336,7 @@ export function valley(scene: T.Scene, tick: T.IUniform<number>) {
     foam.rotation.set(-PI / 2, side * 0.49, 0);
     foam.position.set(x + side * 0.76, 0.055, z + 2.62);
     scene.add(foam);
-    for (let j = 0; j < 5; j++) {
+    for (let j = 0; j < 3; j++) {
       const a = new T.Mesh(new T.PlaneGeometry(3.4 * w, 5.8), haze);
       a.position.set(x + r.range(-3, 3), 1, z + 2.5 + j * 0.61);
       a.rotation.y = side * 0.53;
@@ -360,9 +344,9 @@ export function valley(scene: T.Scene, tick: T.IUniform<number>) {
     }
   }
   // drifting mists, layered between shore and spires
-  for (let i = 0; i < 22; i++) {
+  for (let i = 0; i < 18; i++) {
     const a = new T.Mesh(new T.PlaneGeometry(r.range(24, 71), r.range(3, 8)), haze);
-    a.position.set(r.range(-34, 34), r.range(0.7, 5.2), r.range(-103, -22));
+    a.position.set(r.range(-34, 34), r.range(0.7, 5.2), r.range(-174, -22));
     scene.add(a);
   }
   scene.add(instanced(tint(lump(r, 1, 0.21), 0xffffff), stone, cliff, false));

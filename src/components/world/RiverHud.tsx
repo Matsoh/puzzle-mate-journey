@@ -1,5 +1,23 @@
-import { useEffect, type ButtonHTMLAttributes } from "react";
-import { ArrowLeft, Camera, ChevronRight, FastForward, House, Sparkles, Waves } from "lucide-react";
+import { useEffect, useRef, type ButtonHTMLAttributes } from "react";
+import {
+  ArrowLeft,
+  Camera,
+  ChevronRight,
+  FastForward,
+  House,
+  Sparkles,
+  Waves,
+  Map,
+  X,
+  Castle,
+  Trees,
+  MountainSnow,
+  Landmark,
+  Anchor,
+  Ship,
+  LockKeyhole,
+} from "lucide-react";
+import { BANKS } from "@/lib/river-path";
 import { setPlace } from "@/adventure/session";
 import type { Adventure } from "@/adventure/scene/game";
 import type { RiverJourney } from "@/lib/river";
@@ -17,6 +35,11 @@ export function RiverHud({ game, journey: j, press }: Props) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.repeat || e.key !== "Escape") return;
+      if (j.map) {
+        e.preventDefault();
+        game.riverMap();
+        return;
+      }
       if (j.landed) game.returnForest();
       else j.skip();
     };
@@ -58,13 +81,19 @@ export function RiverHud({ game, journey: j, press }: Props) {
   return (
     <div className="adv-hud river-hud">
       <div className="river-toolbar">
-        <div className="river-location">
-          <Waves />
-          <div>
-            <small>Bindingselva</small>
-            <strong>Tåkebrygga</strong>
-          </div>
-        </div>
+        <button
+          className="river-location"
+          onClick={() => game.riverMap()}
+          aria-label={"Elvekart · " + j.location}
+        >
+          <Map />
+          <span>
+            <small>
+              Elvekart · {j.seen}/{BANKS.length}
+            </small>
+            <strong>{j.location}</strong>
+          </span>
+        </button>
         <div>
           <button onClick={() => game.returnForest()}>
             <ArrowLeft size={17} />
@@ -83,6 +112,7 @@ export function RiverHud({ game, journey: j, press }: Props) {
           <MuteToggle />
         </div>
       </div>
+      {j.map && <RiverMap game={game} journey={j} />}
       {stick ? (
         <div className="adv-stick" style={{ left: stick.x, top: stick.y }} aria-hidden>
           <i style={{ transform: `translate(${stick.dx}px,${stick.dy}px)` }} />
@@ -93,10 +123,14 @@ export function RiverHud({ game, journey: j, press }: Props) {
         </div>
       )}
       <div className="adv-keys">
-        <button className="adv-key is-small" {...press("recenter")} aria-label="Se mot Elveborgen">
+        <button className="adv-key is-small" {...press("recenter")} aria-label="Se oppover elva">
           <Camera />
         </button>
-        <button className="adv-key is-glim" {...press("glim")} aria-label="Send Glimt over elva">
+        <button
+          className="adv-key is-glim"
+          {...press("glim")}
+          aria-label={j.atPin ? "Vis bindingen med Glimt" : "Send Glimt over elva"}
+        >
           <Sparkles />
         </button>
         <button className="adv-key is-jump" {...press("jump")}>
@@ -109,6 +143,16 @@ export function RiverHud({ game, journey: j, press }: Props) {
             <>
               <b>Lillekongen</b> Så du det? Under vannet!
             </>
+          ) : j.hint === "path" ? (
+            "Følg runesteinene til landsbyen!"
+          ) : j.hint === "place" ? (
+            BANKS[j.bank]!.clue
+          ) : j.hint === "pin" ? (
+            "Springeren kan ikke flytte. Da ville løperen gitt sjakk!"
+          ) : j.hint === "gate" ? (
+            "Porten er bundet. Utforsk elva med kartet."
+          ) : j.hint === "cave" ? (
+            "Månegrotta · Følg krystallene mot lyset."
           ) : j.hint === "throw" ? (
             "Send Glimt ut over vannet!"
           ) : (
@@ -117,5 +161,84 @@ export function RiverHud({ game, journey: j, press }: Props) {
         </div>
       )}
     </div>
+  );
+}
+
+const icons = [Anchor, Ship, Trees, MountainSnow, Waves, Landmark, Castle];
+const bends = [29, 59, 37, 54, 31, 65, 47];
+
+function RiverMap({ game, journey: j }: Omit<Props, "press">) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const el = ref.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  return (
+    <dialog
+      className="river-map"
+      ref={ref}
+      aria-label="Elvekart"
+      onCancel={(e) => {
+        e.preventDefault();
+        if (j.map) game.riverMap();
+      }}
+    >
+      <header>
+        <div>
+          <small>
+            Elvekart · {j.seen} av {BANKS.length} oppdaget
+          </small>
+          <h2>Bindingselva</h2>
+        </div>
+        <button aria-label="Lukk kart" onClick={() => game.riverMap()}>
+          <X size={20} />
+        </button>
+      </header>
+      <div className="river-route">
+        <svg viewBox="0 0 96 364" preserveAspectRatio="none" aria-hidden>
+          <path
+            d="M38 -4 Q13 14 29 26 T59 78 C57 99 22 108 37 130 S72 162 54 182 S12 209 31 234 S66 263 65 286 S28 321 47 338 L62 368"
+            stroke="#247396"
+            strokeWidth="23"
+            fill="none"
+          />
+          <path
+            d="M38 -4 Q13 14 29 26 T59 78 C57 99 22 108 37 130 S72 162 54 182 S12 209 31 234 S66 263 65 286 S28 321 47 338 L62 368"
+            stroke="#9fe8e4"
+            strokeWidth="2"
+            strokeDasharray="4 5"
+            fill="none"
+          />
+        </svg>
+        {BANKS.map(({ name }, i) => {
+          const Icon = icons[i]!,
+            visited = i <= j.furthest;
+          return (
+            <button
+              key={name}
+              disabled={!visited}
+              onClick={() => game.riverMap(i)}
+              aria-current={i === j.bank ? "location" : undefined}
+            >
+              <span style={{ left: bends[i] }}>
+                <Icon size={18} />
+              </span>
+              <strong>{name}</strong>
+              {visited ? (
+                i === j.bank ? (
+                  <small>Her</small>
+                ) : (
+                  <ChevronRight size={16} />
+                )
+              ) : (
+                <LockKeyhole size={14} />
+              )}
+            </button>
+          );
+        })}
+      </div>
+      <p>Velg et sted du har besøkt for å reise dit.</p>
+    </dialog>
   );
 }

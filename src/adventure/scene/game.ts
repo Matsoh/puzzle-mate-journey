@@ -66,6 +66,8 @@ export type Port = {
   victory: () => void;
   hasDock: () => boolean;
   discoverDock: () => void;
+  lastBank: () => number;
+  discoverBank: (bank: number) => void;
   takeResult: () => LastResult | null;
   reduced: boolean;
 };
@@ -279,7 +281,11 @@ export class Adventure {
     this.tags.hidden = true;
     this.journeyKey = "";
     this.landed = false;
-    this.journey = new RiverJourney(this.port.reduced, shortcut && this.port.hasDock());
+    this.journey = new RiverJourney(
+      this.port.reduced,
+      shortcut && this.port.hasDock(),
+      this.port.lastBank(),
+    );
     this.place({ x: 0, y: LEVELS.top, z: -70.5, face: Math.PI, yaw: 0 });
     this.body.rest = false;
     this.body.gaze = null;
@@ -316,7 +322,17 @@ export class Adventure {
     this.gl.domElement.focus({ preventScroll: true });
     this.emit();
   }
+  riverMap(stop?: number) {
+    const j = this.journey;
+    if (!j?.landed) return;
+    if (stop !== undefined && j.map) j.visit(stop);
+    else j.map = !j.map;
+    this.input.reset();
+    this.emit();
+  }
   private stepJourney(j: RiverJourney, dt: number) {
+    if (j.map) return;
+    const reached = j.furthest;
     const previous = j.chapter,
       lit = j.glow;
     j.step(dt, this.input.read(dt));
@@ -325,7 +341,8 @@ export class Adventure {
       this.input.reset();
       if (j.chapter === "cross") sfx.glim();
     }
-    const key = j.chapter + (j.landed ? (j.hint ?? "") : "");
+    if (j.furthest > reached) this.port.discoverBank(j.furthest);
+    const key = j.chapter + (j.landed ? j.location + (j.hint ?? "") : "");
     if (this.journeyKey !== key) {
       this.journeyKey = key;
       this.emit();
@@ -343,7 +360,7 @@ export class Adventure {
         this.river = new RiverStage();
         this.gl.domElement.setAttribute(
           "aria-label",
-          "Tåkebrygga i Bindingselva. Gå med stikken, WASD eller piltastene. Dra for å se deg rundt.",
+          "Bindingselva. Gå med stikken, WASD eller piltastene. Dra for å se deg rundt. F sender Glimt.",
         );
       }
       if (j.landed && !this.landed) {
