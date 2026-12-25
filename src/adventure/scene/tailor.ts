@@ -7,6 +7,7 @@ import type { Kind } from "./wear";
 
 const TAU = Math.PI * 2;
 const cloth = {
+  dragerustning: [0x112245,0x157586,0xffbb5b,0x08182d],
   vinter: [0x961d38, 0xe74245, 0xffefce, 0x293c59],
   skogvakt: [0x0c4245, 0x1e9684, 0xecac53, 0x613223],
   stjernefrakk: [0x241940, 0x684cc1, 0xffcf62, 0x341b57],
@@ -74,7 +75,19 @@ function panel(p: Point, id: Coat, sleeve: boolean) {
     ring(p, 0.9, 0.009, trim),
     ring(p, 0.99, 0.022, dark),
   ];
-  if (id === "vinter") {
+  if(id==="dragerustning"){
+    const n=sleeve?8:20;
+    for(let row=0;row<(sleeve?3:4);row++){
+      const y=.27+.17*row;
+      for(let i=0;i<n;i++){
+        const u=(i+.5*(row%2))/n;
+        const o=p(u,y,.019);
+        const s=sleeve?.059:.079;
+        parts.push(tint(at(new THREE.OctahedronGeometry(1),o.x,o.y,o.z,0,u*TAU,0,[s,s*1.27,.023]),(i+row)%2?0x135176:0x267e96,.09));
+        parts.push(cord([p(u-.4/n,y,.042),p(u,y-.078,.044),p(u+.4/n,y,.042)],.006,row===3?trim:0x50dfd8,.19));
+      }
+    }
+  }else if (id === "vinter") {
     const repeat = sleeve ? 6 : 20;
     for (let k = 0; k < repeat; k++) {
       const stitch = (u: number, v: number) => p((k + u) / repeat, v, 0.008);
@@ -125,7 +138,7 @@ function panel(p: Point, id: Coat, sleeve: boolean) {
 }
 
 export function clothing(id: string, kind: Kind): THREE.BufferGeometry[] | null {
-  if (id !== "vinter" && id !== "skogvakt" && id !== "stjernefrakk") return null;
+  if (id !== "vinter" && id !== "skogvakt" && id !== "stjernefrakk" && id!=="dragerustning") return null;
   const cat = kind === "fluffy";
   const fit: Point = (u, v, pad = 0) => {
     const a = u * TAU,

@@ -32,7 +32,7 @@ export type Pal = PalState & { id: string; name: string };
 
 export const WIRE_VERSION = 3;
 /** The look is a bit field; anything at or above this is not a look. Same as LOOK_LIMIT in wardrobe.ts (a test checks). */
-export const LOOK_MAX = 2 ** 28;
+export const LOOK_MAX = 2 ** 30;
 /** While walking: five updates a second (the world smooths between them). */
 export const SEND_MOVING_MS = 200;
 /** Standing still: a heartbeat, so friends know you are still there. */

@@ -122,7 +122,8 @@ export function ruins(scene: T.Scene, mat: T.Material) {
   }
   b.gem(X(148), 14.63, -148, 0.87, 1.21, 0.87, ice, 0.95);
   b.ring(X(148), 14.63, -148, 1.67, 0.124, brass, 0.36);
-  // Portcullis and the chained seal. The doors stay locked for the next chapter.
+  b.mesh(scene, mat, true);
+  // Separate portcullis so the chains disappear when the golden portal opens.
   b.box(4, 10.68, -171.27, 8.55, 6.74, 0.53, ink);
   for (let i = 0; i < 18; i++) {
     const x = 0.19 + i * 0.448;
@@ -151,7 +152,7 @@ export function ruins(scene: T.Scene, mat: T.Material) {
   }
   b.ring(4, 10.59, -170.1, 1.12, 0.15, brass, 0.54, false, 26);
   b.gem(4, 10.59, -170.11, 0.89, 1.18, 0.36, 0x298fc2, 0.68, 1);
-  // One gem for each broken chain. Keep the boss door sealed.
+  // One gem for each broken chain.
   const gems = new T.InstancedMesh(
     new T.OctahedronGeometry(0.182),
     new T.MeshBasicMaterial(),
@@ -167,9 +168,10 @@ export function ruins(scene: T.Scene, mat: T.Material) {
     gems.setMatrixAt(i, new T.Matrix4().makeScale(0.94, 1.25, 0.7).setPosition(x, y, -169.85));
   });
   scene.add(gems);
-  b.mesh(scene, mat, true);
+  const door = b.mesh(scene, mat, true);
   let last = -1;
-  return (mask: number) => {
+  return (mask: number, open = false) => {
+    door.visible = gems.visible = !open;
     if (mask === last) return;
     last = mask;
     GUARDS.forEach((_, i) =>

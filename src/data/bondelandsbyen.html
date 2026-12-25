@@ -2597,6 +2597,18 @@ function buildTown(){
  }
  ringXY(gate.X,1.51,gate.Z,1.53,.089,ice);
  ringXY(gate.X,1.51,gate.Z,1.681,.045,gold);
+ // Five outer arches follow the forest portal around the back of the square.
+ for(let k=1;k<6;k++){
+  const side=k%2?1:-1,x=gate.X+side*(1.62+1.61*Math.floor((k-1)/2)),z=-12.93-1.82*Math.floor((k-1)/2);
+  const hue=[ice,0x5bedff,0xffcf66,0xbac1fb,0x9686e4,0xfc6341][k];
+  for(const s of [-1,1]){
+   cyl(x+s*.91,0,z,.27,.24,2.04,0x46516d,7);
+   cyl(x+s*.91,1.94,z,.293,.293,.16,gold,7,7);
+   blob(x+s*.91,2.29,z,.121,.251,.121,hue,6,3);
+  }
+  ringXY(x,1.23,z,1.017,.13,0x41465e);
+  ringXY(x,1.23,z+.09,.93,.04,hue);
+ }
  for(let i=0;i<12;i++)box(gate.X,.045,-10.34-i*.652,2.25,.112,.623,i%2?0x705233:0x50352e);
  // Campfire and two seats
  for(let j=0;j<11;j++){
@@ -3494,6 +3506,18 @@ function furnish(id){
   cyl(0,1.339,0,.242,.306,.16,gilt,8,7);
   for(let j=0;j<6;j++)cyl(.246*sin(j*TAU/6),1.499,.246*cos(j*TAU/6),.098,.02,.216,gilt,5,7)
  },[0,2.47,-2.99]);
+ if(id==='home')exhibit('dragonTrophy',()=>{
+  cyl(0,0,0,.502,.412,.181,oak,12,12);cyl(0,.18,0,.416,.38,.083,gilt,12,7);
+  cyl(0,.24,0,.24,.129,.27,gilt,10,7);
+  blob(0,.791,0,.489,.449,.41,0x144858,11);
+  for(const s of sides){
+   blob(s*.216,.876,.354,.113,.068,.085,0x49fff7,8,3);
+   cyl(s*.385,.974,0,.143,.01,.52,gilt,7,7);
+  }
+  blob(0,.67,.353,.323,.19,.207,0x23848c,9);
+  cyl(0,1.147,0,.29,.335,.173,gilt,9,7);
+  blob(0,1.412,0,.119,.244,.121,0x47ffe7,7,3)
+ },[1.45,2.47,-2.99]);
  if(id==='school')exhibit('folio',()=>{
   for(const s of sides){
    for(let j=0;j<5;j++){
@@ -4786,7 +4810,7 @@ function interiorView(t,dt,reduced){
  }else poseFluffy(t,lift,X,Z,shut,{...r,hop:0});
  for(const b of [parts.lampGlow,parts.glowKit])pose(b,X-.694*cos(face),lift+.748+.08*sin(t*3),Z+.694*sin(face),t);
  for(const [i,b] of scene.extra.entries()){
-  if(id==='home')b.hidden=b.id==='kingTrophy'?!W()?.kingTrophy:i>=(W()?.podiumCount??0);
+  if(id==='home')b.hidden=b.id==='dragonTrophy'?!W()?.dragonTrophy:b.id==='kingTrophy'?!W()?.kingTrophy:i>=(W()?.podiumCount??0);
   if(id==='school')pose(b,0,1.36+.128*sin(t*1.8),-.22,.31*sin(t),.24+.083*sin(t))
  }
  for(const [index,c] of scene.hosts.entries()){
@@ -4977,6 +5001,7 @@ function cinema(){
 function trophyCase(){
  const h=W(true),cups=h?.honours||[];
  return '<details id="cups" tabindex="-1"><summary>Pokalskap · '+(h?.podiumCount??cups.length)+' på pallen</summary>'+
+ (h?.dragonTrophy?'<p>🐉 Vargoths pokal · Bindingselva</p>':'')+
  (h?.kingTrophy?'<p>👑 Soppkongens pokal · Gaffelskogen</p>':'')+
  (cups.map(c=>'<p>'+safeText(c)+'</p>').join('')||'<p>Når du kommer på pallen og henter premien, får du en pokal her.</p>')+'</details>'
 }
@@ -5003,7 +5028,7 @@ function cottage(){
  hostPanel=cottage
 }
 function enterPlace(n){
- if(n===6){leaveTown();if(advOn()){hostAct('place:forest');return}travel(progress.zone,true);return}
+ if(n===6){if(advOn()&&W(true)?.riverDock){portalPlaza();return}leaveTown();if(advOn()){hostAct('place:forest');return}travel(progress.zone,true);return}
  if(n===8){if(advOn())return;leaveTown();folks();return}
  const visit=[school,cupRoom,lobby,shop,cottage,movieHouse,null,builder][n];
  if(visit)visit()
@@ -5171,11 +5196,24 @@ function roadHeader(){
  const s=W(),h=s?.hud;
  $('roadToday').textContent=h?[h.friends?h.friends+(h.friends===1?' venn her':' venner her'):'',h.streak?h.streak+' på rad':'','Oppdrag '+h.questsDone+'/'+h.questsTotal,h.chestReady?'Kiste klar':'',h.challengers?h.challengers+(h.challengers===1?' utfordrer':' utfordrere'):''].filter(Boolean).join(' · '):''
 }
+function portalCards(s){
+ return (s.adventure?.worlds||[]).map(w=>{
+  const id=w.n===1?'place:forest':w.n===2&&s.riverDock?'place:river':w.n===3&&s.dragonTrophy?'place:crown':'';
+  if(id)return hostCard({id,icon:['♞','≈','♛'][w.n-1],title:w.name,sub:w.n===1?'Reis til skogen':w.n===2?'Tåkebrygga · Åpne elvekartet for å velge sted':'Reis til den gylne porten'});
+  return '<div class="doorNote">🔒 '+safeText(w.name)+' · '+(w.n===2?'Reis gjennom portalen bak Soppkongens trone':w.n===3?'Sju segl, 1640 Elo og seier mot Vargoth':'Åpner senere')+'</div>'
+ }).join('')
+}
+function portalPlaza(){
+ const s=W(true);if(!s?.adventure)return;
+ townView('Portalplassen','Velg hvor du vil reise. Alle funn og venner følger profilen din.',portalCards(s)+navFooter());
+ bindFooter();hostPanel=portalPlaza
+}
 function hostRoad(s){
  const h=s.hud;
  townView('Veien til 2000 Elo','Du har '+h.rating+' Elo. '+(h.rating>=h.goal?'Du har nådd 2000 Elo!':(h.goal-h.rating)+' poeng igjen til '+h.goal+'.')+(s.adventure?' Verden '+s.adventure.world+' av 6 · '+s.adventure.name+(s.adventure.toNext?' · '+s.adventure.toNext+' mynter til neste +5':s.adventure.bossAwake?' · '+s.adventure.bossName+' har våknet!':''):' Nivå '+h.level+' av 7 · '+h.levelName+' · «'+h.motto+'»'),
   '<h3 class="eyebrow sectionTitle">I dag'+(h.streak?' · '+h.streak+(h.streak===1?' dag':' dager')+' på rad':'')+'</h3>'+s.today.map(hostCard).join('')+
   (s.challengers.length?'<h3 class="eyebrow sectionTitle">Utfordrere i '+safeText(h.levelName)+'</h3>'+s.challengers.map(challengerCard).join(''):'')+
+  (s.adventure?'<h3 class="eyebrow sectionTitle">Portalplassen</h3>'+portalCards(s):'')+
   '<h3 class="eyebrow sectionTitle">Eventyret · seks verdener</h3><div class="routeRail">'+(s.adventure?.worlds||[]).map(w=>'<div class="checkpoint '+(w.state==='done'?'cleared':w.state==='current'?'here':'')+'"><span>'+(w.state==='done'?'✓':w.n)+'</span><div><strong>'+safeText(w.name)+'</strong><small>'+(w.state==='current'?'Du er her · ':'')+safeText(w.lesson)+' · Sjef: '+safeText(w.boss)+(w.ready?' · ★ '+w.stars+'/'+w.starsTotal:w.n===2&&w.state==='current'?' · Tåkebrygga er åpen':' · åpner senere')+'</small></div><b>'+w.to+'</b></div>').join('')+'</div>'+
   '<p class="doorNote">100 mynter du vinner i sjakk – partier og oppgaver – gir +5 Elo. Minisjefen i hver verden åpner den neste. I Mesterborgen venter Kong Magnus på 2000 Elo. Eventyret starter gjennom porten «Fortsett eventyret».</p>'+navFooter());
  bindFooter();hostPanel=roadBook

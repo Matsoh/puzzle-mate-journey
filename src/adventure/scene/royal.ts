@@ -37,7 +37,7 @@ export function crownGeometry() {
   return merge(pieces);
 }
 
-export function spottedCape() {
+export function spottedCape(river=false) {
   // A flared, pleated cape draped down the back, with a scalloped gold hem.
   const fabric = new T.PlaneGeometry(1, 1, 32, 9),
     pos = fabric.attributes["position"]!;
@@ -52,14 +52,14 @@ export function spottedCape() {
     pos.setXYZ(i, p.x, p.y, p.z);
   }
   fabric.computeVertexNormals();
-  const pieces = [tint(fabric, (p) => new T.Color(Math.cos(22 * p.x) > 0.3 ? 0xbd193f : 0x9b1639))];
+  const pieces = [tint(fabric, (p) => new T.Color(river ? Math.cos(22*p.x)>0.3?0x1774d6:0x25399e : Math.cos(22 * p.x) > 0.3 ? 0xbd193f : 0x9b1639))];
   for (let i = 0; i < 3; i++)
     for (let j = -2; j <= 2; j++) {
       const p = point(j * 0.38 + (i % 2 ? 0.115 : 0), 0.19 + i * 0.295);
       pieces.push(
         tint(
-          at(new T.SphereGeometry(0.045, 8, 6), p.x, p.y, p.z - 0.01, 0, 0, 0, [1.26, 1, 0.65]),
-          0xffe7bf,
+          at(river?new T.OctahedronGeometry(0.041):new T.SphereGeometry(0.045, 8, 6), p.x, p.y, p.z - 0.01, 0, 0, 0, river?[.76,1.64,.69]:[1.26, 1, 0.65]),
+          river?0x62faff:0xffe7bf,river?.67:0,
         ),
       );
     }

@@ -3,6 +3,8 @@ import { clamp, DURATION, PIER, RiverJourney, smooth } from "@/lib/river";
 import { LAST, riverFloor as H, riverX as X, blend, submerged } from "@/lib/river-path";
 import { combatScene } from "./river-combat";
 import { fieldMaterial } from "./river-craft";
+import { riverDragon } from "./vargoth";
+import { riverLoot } from "./river-loot";
 import { trail } from "./river-trail";
 import { harbour } from "./river-harbour";
 import { wilds, grotto } from "./river-wilds";
@@ -17,6 +19,7 @@ import { paint } from "./kit";
 import type { HeroLook, HeroRig } from "./hero";
 
 const { sin, cos, PI } = Math;
+const sunlight = new T.Color(0xffedc7);
 const height = LEVELS.top;
 const pos = new T.Vector3();
 const aim = new T.Vector3();
@@ -121,7 +124,9 @@ export class RiverStage {
   private quiet = false;
   private seals: ReturnType<typeof ruins>;
   private combat: ReturnType<typeof combatScene>;
-  private stones: (k: number) => void;
+  private stones: ReturnType<typeof trail>;
+  private dragon = riverDragon(this.scene);
+  private loot = riverLoot(this.scene);
   private skiff: (t: number) => void;
   private eyes: (t: number) => void;
   private cave: (t: number) => void;
@@ -171,8 +176,16 @@ export class RiverStage {
       clock = this.sky.clock.value;
     const below = submerged(d),
       gloom = blend(d, 106, 114) - blend(d, 124, 135);
-    this.stones(trip.opening);
-    this.seals(trip.allies);
+    const daylight = (this.sky.dawn.value = clamp(
+      this.sky.dawn.value + (trip.sunny ? 1 : -1) * dt * (trip.reduced ? 100 : 0.41),
+    ));
+    this.stones(
+      trip.opening,
+      trip.progress && !trip.peaceful ? (trip.progress.riverRunes ?? 0) >> 2 : 7,
+      dt,
+      trip.dragon?.phase === 2,
+    );
+    this.seals(trip.allies, trip.sunny);
     this.skiff(clock);
     this.eyes(clock);
     this.cave(clock);
@@ -180,9 +193,13 @@ export class RiverStage {
     this.fog.density = 0.005 + 0.048 * below + 0.022 * gloom;
     this.fog.color.copy(this.blue).lerp(this.teal, below).lerp(this.dusk, gloom);
     this.daylight.intensity = 1.43 - 0.41 * gloom + flash * 0.86;
-    this.shade.position.set(h.x, y + 0.067, h.z);
+    this.fog.density *= 1 - 0.76 * daylight;
+    this.daylight.intensity += daylight * 1.51;
+    this.daylight.color.setHex(0xc3dfff).lerp(sunlight, daylight);
+    const lift = trip.dragon?.phase === 2 ? 0.42 : trip.boating ? 0.32 : 0;
+    this.shade.position.set(h.x, y + 0.067 + lift, h.z);
     this.shade.scale.set(0.56, 1, 0.36);
-    body.group.position.set(h.x, y + h.y, h.z);
+    body.group.position.set(h.x, y + h.y + lift, h.z);
     body.update(
       {
         vx: h.vx,
@@ -233,6 +250,8 @@ export class RiverStage {
     glim.rotation.set(0, t * 2.1 + u * PI * 4, 0.12 * sin(t * 22));
     glim.scale.setScalar(1 + (trip.showingPin ? 1.45 : 0.45) * k);
     this.combat(trip, glim, this.orb, clock);
+    this.loot(trip, clock, this.pet);
+    this.dragon(trip, clock, glim, this.orb);
     this.sky.lamp.value.copy(glim.position);
     const { beast, wake } = this.wake;
     beast.visible = wake.visible = onPier && glow > 0;
@@ -282,6 +301,14 @@ export class RiverStage {
       const follow = smooth((p - 0.78) / 0.22);
       pos.lerp(flight.getPoint(q, center), 1 - follow);
       aim.lerp(focus.getPoint(q, center), 1 - follow);
+    }
+    if (trip.dragon || (d >= 153 && d <= 160 && (!trip.sunny || trip.victory)) || trip.gate) {
+      const gate = trip.gate;
+      const x = trip.dragon ? X(156) : h.x;
+      // Stay in front of the marble bishop at d=144, even at portrait aspect ratios.
+      const distance = Math.min(narrow ? 9.2 : 8.3, d - 146.5);
+      pos.set(x, y + (trip.dragon?.phase === 2 ? 6.2 : 4.5), h.z + distance);
+      aim.set(x, y + (gate ? 2.43 : trip.dragon?.phase === 2 ? 1.98 : 2.49), h.z - 3.2);
     }
     camera.position.copy(pos);
     camera.lookAt(aim);

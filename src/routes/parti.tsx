@@ -40,7 +40,7 @@ import { Trophy, Map as MapIcon, UserPlus } from "lucide-react";
 import { PERSONAS, winBonus, gamesOf, h2h, isRivalOpponent, isShadowOpponent, rivalDef, rivalIntro, rivalOpponent, shadowIntro, shadowOpponent, shadowRegion } from "@/lib/rivals";
 import { leaveResult } from "@/adventure/session";
 import { winCoins } from "@/lib/economy";
-import { ADV_PREFIX, adventureOf, adventureOpponent, eloOf, gameResult, isAdventureOpponent, stationOf, withChessCoins, WORLDS } from "@/lib/adventure";
+import { ADV_PREFIX, adventureOf, adventureOpponent, stationState, eloOf, gameResult, isAdventureOpponent, stationOf, withChessCoins, WORLDS } from "@/lib/adventure";
 import { answerRequest, getRivals, recordRivalGame, recordShadowWin, useRivals } from "@/lib/rivals-store";
 import { regionOf } from "@/lib/world";
 import { celebrate } from "@/lib/celebrate";
@@ -68,7 +68,7 @@ export const Route = createFileRoute("/parti")({
       { property: "og:description", content: "Spill, vinn og lær av feilene dine." },
     ],
   }),
-  component: Game,
+  component: GameEntry,
 });
 
 type Outcome = "win" | "loss" | "draw";
@@ -81,8 +81,18 @@ function fmtClock(ms: number) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
+// Remount on opponent changes. A URL edit cannot switch a running game to the boss.
+function GameEntry() {
+  const {opp} = Route.useSearch();
+  return <GameGate key={opp ?? "free"} opp={opp} />;
+}
+function GameGate({opp}:{opp:string|undefined}) {
+  const [locked] = useState(()=>!!opp?.startsWith("adv:w2:") && stationState(adventureOf(getProgress()),opp.slice(ADV_PREFIX.length))==="locked");
+  if(locked) return <main className="page-layout"><AppHeader title="Bindingselva"/><p>Utfordringen er låst. Finn de manglende seglene på elvekartet.</p><Link to="/" className="btn-game">Tilbake</Link></main>;
+  return <Game/>;
+}
 function Game() {
-  const { opp: oppId, elo: freeElo, tc, color, tour: tourId, round: tourRound, enc: encId } = Route.useSearch();
+  const { opp: oppId, elo: freeElo, tc: requestedTc, color, tour: tourId, round: tourRound, enc: encId } = Route.useSearch();
   // Rivals from the map and Skyggen: ordinary rated bot games, but the score goes to Rivalboken, not the ladder.
   const isRival = isRivalOpponent(oppId);
   const isShadow = isShadowOpponent(oppId);
@@ -93,6 +103,7 @@ function Game() {
   // A creature from the adventure: strength is fixed when the game starts (bosses are fixed anyway).
   const isAdv = isAdventureOpponent(oppId);
   const advId = isAdv ? oppId.slice(ADV_PREFIX.length) : null;
+  const tc = advId?.startsWith("w2:") ? stationOf(advId)!.def.tc : requestedTc;
   const [advStart] = useState(() => (isAdv ? adventureOpponent(oppId, getProgress().rating) : undefined));
   const opponent = isAdv ? advStart : isRival ? rivalStart?.opp : isShadow && oppId ? shadowOpponent(oppId) : getOpponent(oppId);
   const engineElo = opponent?.elo ?? freeElo ?? 1600;
@@ -146,7 +157,7 @@ function Game() {
       updateProgress((p0) => {
         const score = outcome === "win" ? 1 : outcome === "draw" ? 0.5 : 0;
         const before = levelFromXp(p0.xp).level;
-        let gained = outcome === "win" ? XP.gameWin : outcome === "draw" ? XP.gameDraw : XP.gameLoss;
+        let gained: number = outcome === "win" ? XP.gameWin : outcome === "draw" ? XP.gameDraw : XP.gameLoss;
         const firstBeat = outcome === "win" && opponent && !offLadder && !p0.beaten.includes(opponent.id);
         if (firstBeat) gained += XP.bossWinBonus;
         // One-time bonuses: the first win over a rival, and Skyggen falling in a region.
@@ -170,7 +181,18 @@ function Game() {
         // Coins won at the board count towards the adventure's Elo number, whoever the opponent was.
         p = withChessCoins(p, coinsWon);
         let advFirst = false, openedWorld: number | null = null;
-        if (advId) { const r = gameResult(p, advId, outcome, today()); p = r.p; coinsWon = r.reward.coins; advFirst = r.reward.first && outcome === "win"; openedWorld = r.reward.openedWorld; leaveResult({ station: advId, outcome, first: advFirst, coins: coinsWon, eloBefore, eloAfter: r.reward.eloAfter, openedWorld }); }
+        if (advId) {
+          const r = gameResult(p, advId, outcome, today());
+          p = r.p;
+          coinsWon = r.reward.coins;
+          advFirst = r.reward.first && outcome === "win";
+          openedWorld = r.reward.openedWorld;
+          if (r.reward.xpOverride !== undefined) {
+            gained = r.reward.xpOverride;
+            p = { ...p, xp: p0.xp + gained };
+          }
+          leaveResult({ station: advId, outcome, first: advFirst, coins: coinsWon, eloBefore, eloAfter: r.reward.eloAfter, openedWorld });
+        }
         p = withDayGame(withHistoryPoint(markActive(p)), today(), outcome === "win");
         p = withAppGame(p, { id: `app:${Date.now()}`, source: "app", opponent: opponent ? `${opponent.name}${tourGame ? " (turnering)" : isRival ? " (rival)" : ""}` : `Stockfish ${engineElo}`, opponentRating: engineElo, player, result: outcome, moves: game.current.history(), timeClass: tcCfg ? tcClass(tcCfg[0], tcCfg[1]) : "none" });
         const b = applyBadges(p);

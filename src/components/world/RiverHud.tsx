@@ -17,6 +17,8 @@ import {
   Ship,
   LockKeyhole,
 } from "lucide-react";
+import { RiverQuestHud } from "./RiverQuestHud";
+import { bankDone, seals } from "@/lib/river-quests";
 import { RiverCombatHud } from "./RiverCombatHud";
 import { GUARDS, freed, BANKS } from "@/lib/river-path";
 import { setPlace } from "@/adventure/session";
@@ -36,6 +38,17 @@ export function RiverHud({ game, journey: j, press }: Props) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.repeat || e.key !== "Escape") return;
+      if (j.council || j.gate || j.victory || j.dragon || j.quest) {
+        e.preventDefault();
+        game.riverAction((v) => {
+          if (v.quest) {
+            v.quest = null;
+            v.hero.z += 1.3;
+          } else if (v.dragon) v.visit(6);
+          else v.council = v.gate = v.victory = false;
+        });
+        return;
+      }
       if (j.map) {
         e.preventDefault();
         game.riverMap();
@@ -80,6 +93,12 @@ export function RiverHud({ game, journey: j, press }: Props) {
       </div>
     );
   const fight = j.fight;
+  if (j.progress && j.blocked)
+    return (
+      <div className="adv-hud river-hud">
+        <RiverQuestHud game={game} j={j} />
+      </div>
+    );
   if (fight?.frozen)
     return (
       <div className="adv-hud river-hud">
@@ -87,7 +106,7 @@ export function RiverHud({ game, journey: j, press }: Props) {
       </div>
     );
   return (
-    <div className="adv-hud river-hud" data-fight={!!fight}>
+    <div className="adv-hud river-hud" data-fight={!!fight || !!j.dragon}>
       <div className="river-toolbar">
         <button
           className="river-location"
@@ -120,6 +139,7 @@ export function RiverHud({ game, journey: j, press }: Props) {
           <MuteToggle />
         </div>
       </div>
+      {!fight && j.progress && <RiverQuestHud game={game} j={j} />}
       {fight && <RiverCombatHud game={game} fight={fight} />}
       {j.map && <RiverMap game={game} journey={j} />}
       {stick ? (
@@ -136,7 +156,10 @@ export function RiverHud({ game, journey: j, press }: Props) {
           <Camera />
         </button>
         <button
-          className={"adv-key is-glim" + (fight?.phase === "open" ? " is-ready" : "")}
+          className={
+            "adv-key is-glim" +
+            (fight?.phase === "open" || (j.dragon?.exposed && j.dragon.aligned) ? " is-ready" : "")
+          }
           {...press("glim")}
           aria-label={
             fight ? "Kast Glimt" : j.atPin ? "Vis bindingen med Glimt" : "Send Glimt over elva"
@@ -170,7 +193,7 @@ export function RiverHud({ game, journey: j, press }: Props) {
             "Springeren kan ikke flytte. Da ville løperen gitt sjakk!"
           ) : j.hint === "gate" ? (
             j.count === GUARDS.length ? (
-              "Fem lys! Alle vokterne er frie. Borgen åpner i neste kapittel."
+              "Vokterne er frie. Finn alle sju segl og slå Vargoth."
             ) : (
               "Porten er bundet. Du har frigjort " + j.count + " av " + GUARDS.length + " voktere."
             )
@@ -209,9 +232,7 @@ function RiverMap({ game, journey: j }: Omit<Props, "press">) {
     >
       <header>
         <div>
-          <small>
-            Elvekart · {j.seen} av {BANKS.length} oppdaget
-          </small>
+          <small>Elvekart · {j.progress ? seals(j.progress) : 0} av 7 segl</small>
           <h2>Bindingselva</h2>
         </div>
         <button aria-label="Lukk kart" onClick={() => game.riverMap()}>
@@ -259,6 +280,7 @@ function RiverMap({ game, journey: j }: Omit<Props, "press">) {
                   <Icon size={18} />
                 </span>
                 <strong>
+                  {j.progress && bankDone(j.progress, i) ? "✦ " : ""}
                   {name}
                   {visited && GUARDS[i - 1] && (
                     <small className="river-tag">
@@ -298,14 +320,14 @@ function RiverMap({ game, journey: j }: Omit<Props, "press">) {
             onChange={(e) => {
               const id = Number(e.currentTarget.value);
               game.riverAction((v) => {
-                v.friend = GUARDS[id] && freed(v.allies, id) ? id : null;
+                v.friend = GUARDS[id] && v.canFollow(id) ? id : null;
               });
             }}
           >
-            <option value={-1}>Bare Lillekongen</option>
+            <option value={-1}>{j.captive ? "Uten følge" : "Bare Lillekongen"}</option>
             {GUARDS.map(
               (g, i) =>
-                freed(j.allies, i) && (
+                j.canFollow(i) && (
                   <option value={i} key={g.name}>
                     {g.name}
                   </option>
@@ -314,7 +336,18 @@ function RiverMap({ game, journey: j }: Omit<Props, "press">) {
           </select>
         </label>
       )}
-      <p>Velg et sted du har besøkt for å reise dit.</p>
+      <p>
+        {j.sunny
+          ? "Vargoth er fri. Reis til porten eller finn de siste perlene."
+          : j.peaceful
+            ? "Du kan utforske uten kamp. Slå av fredsmodus for å vinne segl."
+            : "✦ Segl vunnet. Finn alle sju, nå 1640 Elo og slå Vargoth."}
+      </p>
+      {j.sunny && (
+        <button className="river-calm" onClick={() => game.riverAction((v) => v.toGate())}>
+          Kongeveien · Åpen <ChevronRight />
+        </button>
+      )}
     </dialog>
   );
 }

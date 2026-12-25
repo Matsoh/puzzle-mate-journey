@@ -25,3 +25,7 @@ export const askFor = (w: "wardrobe" | "king") => {
 export const takeWish = () => { const w = wish; wish = null; return w; };
 export const rememberSpot = (s: Spot | null) => { spot = s; };
 export const lastSpot = () => spot;
+
+let riverArrival: number | null = null;
+export const askRiver = (bank: number) => { riverArrival = bank; };
+export const takeRiver = () => { const bank = riverArrival; riverArrival = null; return bank; };

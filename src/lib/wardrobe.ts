@@ -3,6 +3,7 @@
 //
 // Mynter brukt her senker aldri Elo: Elo teller myntene han har VUNNET i sjakk (adventure.coins), ikke saldoen.
 // Noen ting kan ikke kjøpes; de må finnes i eventyret (blåklokker, gullspringere, en slått sjef).
+import { liberated } from "./river-quests";
 import { adventureOf, findsIn, type AdventureState } from "./adventure";
 
 export type Slot = "body" | "accent" | "eye" | "head" | "face" | "neck" | "back" | "trail" | "glimt" | "coat";
@@ -14,8 +15,8 @@ export type Closet = { owned: string[]; on: Look };
 /** Rekkefølgen er også fanene i garderoben. Bitene er plassen hvert valg får i tallet som sendes til venner. */
 export const SLOTS: { id: Slot; name: string; bits: number }[] = [
   { id: "body", name: "Farge", bits: 4 }, { id: "accent", name: "Detaljer", bits: 3 }, { id: "eye", name: "Øyne", bits: 3 }, { id: "head", name: "Hatt", bits: 4 },
-  { id: "face", name: "Ansikt", bits: 2 }, { id: "neck", name: "Hals", bits: 2 }, { id: "back", name: "Rygg", bits: 3 }, { id: "trail", name: "Spor", bits: 3 }, { id: "glimt", name: "Glimt", bits: 2 },
-  { id: "coat", name: "Klær", bits: 2 },
+  { id: "face", name: "Ansikt", bits: 2 }, { id: "neck", name: "Hals", bits: 2 }, { id: "back", name: "Rygg", bits: 3 }, { id: "trail", name: "Spor", bits: 3 }, { id: "glimt", name: "Glimt", bits: 3 },
+  { id: "coat", name: "Klær", bits: 3 },
 ];
 const c = (slot: Slot, id: string, name: string, color: number, price: number): Item => ({ id, slot, name, icon: "", price, color });
 const i = (slot: Slot, id: string, name: string, icon: string, price: number, need?: Need): Item => ({ id, slot, name, icon, price, ...(need ? { need } : {}) });
@@ -37,9 +38,12 @@ export const WARDROBE: Item[] = [
   i("neck", "sloyfe", "Sløyfe", "🎀", 50), i("neck", "skjerf", "Skjerf", "🧣", 80), i("neck", "medalje", "Mestermedalje", "🏅", 0, { world: 2 }),
   i("back", "bladkappe", "Bladkappen", "🍃", 0, { bells: 40 }), i("back", "sekk", "Ryggsekk", "🎒", 120), i("back", "ballong", "Ballong", "🎈", 90), i("back", "vinger", "Vinger", "🦋", 300),
   i("back", "soppkappe", "Soppkongens kappe", "🍄", 0, { world: 2 }),
+  i("back", "elvekappe", "Vargoths elvekappe", "🌊", 0, {world:3}),
   i("trail", "blader", "Løvspor", "🍂", 80), i("trail", "bobler", "Bobler", "🫧", 100), i("trail", "stjerner", "Stjernestøv", "✨", 150), i("trail", "regnbue", "Regnbuespor", "🌈", 400), i("trail", "gull", "Gullspor", "🌟", 0, { gold: 5 }),
   c("glimt", "kg-bla", "Blå Glimt", 0x6fc8ff, 40), c("glimt", "kg-rosa", "Rosa Glimt", 0xff8ad0, 40), c("glimt", "kg-gronn", "Grønn Glimt", 0x8aff7a, 40),
+  {...c("glimt","kg-drage","Drageglimt",0x23ffeb,0), need:{world:3}},
   i("coat", "vinter", "Vintergenser", "🧶", 60), i("coat", "skogvakt", "Skogvokterjakke", "🌲", 120), i("coat", "stjernefrakk", "Stjernefrakk", "🌠", 180),
+  i("coat","dragerustning","Dragerustning","🐉",0,{world:3}),
 ];
 const BY = new Map(WARDROBE.map((x) => [x.id, x]));
 export const itemOf = (id: string | undefined | null): Item | undefined => (id ? BY.get(id) : undefined);
@@ -50,10 +54,11 @@ export const colorOf = (id: string | undefined): number | null => itemOf(id)?.co
 type Holder = { coins: number; closet?: Closet | undefined; adventure?: AdventureState | undefined };
 /** Hva som må til for det som ikke kan kjøpes – som tekst til garderoben. */
 export function needText(n: Need): string {
-  return n.bells ? `Finn ${n.bells} blåklokker i Gaffelskogen` : n.gold ? `Finn alle ${n.gold} gullspringerne` : "Slå Soppkongen";
+  return n.bells ? `Finn ${n.bells} blåklokker i Gaffelskogen` : n.gold ? `Finn alle ${n.gold} gullspringerne` : n.world===3 ? "Slå Vargoth" : "Slå Soppkongen";
 }
 export function unlocked(p: { adventure?: AdventureState | undefined }, n: Need): boolean {
   const a = adventureOf(p), f = findsIn(a, 1);
+  if(n.world===3&&!liberated(a))return false;
   return (!n.bells || f.bells.size >= n.bells) && (!n.gold || f.gold.size >= n.gold) && (!n.world || a.world >= n.world);
 }
 /** Lagringen slik den er trygg å bruke: bare ting som finnes, og bare på seg det han faktisk har. */
@@ -91,16 +96,21 @@ export function lookOf(p: { closet?: Closet | undefined; adventure?: AdventureSt
 }
 
 // ─── Til venner: ett tall ────────────────────────────────────────────────────
-const SHIFT = SLOTS.reduce<number[]>((out, s, k) => { out.push(k ? out[k - 1]! + SLOTS[k - 1]!.bits : 0); return out; }, []);
+// Bits 26–27 already encode the original three coats. Keep all old codes identical.
+// Extend the coat at bit 28 and store the third Glimt bit separately at 29.
+const SHIFT = [0,4,7,10,14,16,18,21,24,26];
 export const LOOK_LIMIT = 2 ** SLOTS.reduce((n, s) => n + s.bits, 0);
 export function lookCode(look: Look): number {
-  return SLOTS.reduce((n, s, k) => n + (itemsIn(s.id).findIndex((x) => x.id === look[s.id]) + 1) * 2 ** SHIFT[k]!, 0);
+  return SLOTS.reduce((n, s, k) => {
+    const value = itemsIn(s.id).findIndex(x=>x.id===look[s.id])+1;
+    return n + (s.id==="glimt" && value>=4 ? 2**29+(value%4)*2**24 : value*2**SHIFT[k]!);
+  }, 0);
 }
 /** Alt som ikke er et gyldig tall, blir «ingenting på». Ukjente valg (en nyere utgave av spillet) hoppes over. */
 export function lookFromCode(n: unknown): Look {
   const out: Look = {};
   if (typeof n !== "number" || !Number.isInteger(n) || n < 0 || n >= LOOK_LIMIT) return out;
-  SLOTS.forEach((s, k) => { const it = itemsIn(s.id)[(Math.floor(n / 2 ** SHIFT[k]!) % 2 ** s.bits) - 1]; if (it) out[s.id] = it.id; });
+  SLOTS.forEach((s, k) => { const value=s.id==="glimt"? Math.floor(n/2**24)%4 + Math.floor(n/2**29)*4 : Math.floor(n/2**SHIFT[k]!)%2**s.bits; const it = itemsIn(s.id)[value - 1]; if (it) out[s.id] = it.id; });
   return out;
 }
 

@@ -720,10 +720,10 @@ export function gear(id: string, kind: Kind): Gear | null {
   else if (id === "soppkrone") {
     const r = kind === "mike" ? 1.13 : 0.8;
     out = { at: "head", parts: [crownGeometry().scale(r, r, r).translate(0, 0.087, 0)] };
-  } else if (id === "soppkappe")
+  } else if (id === "soppkappe" || id === "elvekappe")
     out = {
       at: "body",
-      parts: [kind === "mike" ? spottedCape() : spottedCape().scale(0.8, 0.8, 0.8)],
+      parts: [kind === "mike" ? spottedCape(id==="elvekappe") : spottedCape(id==="elvekappe").scale(0.8, 0.8, 0.8)],
     };
   else if (id === "bladkappe")
     out = { at: "body", parts: [kind === "mike" ? leafCape() : leafCape().scale(0.8, 0.8, 0.8)] };

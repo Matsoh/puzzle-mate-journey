@@ -19,10 +19,10 @@ describe("katalogen", () => {
       "head:sopphatt,nisse,lue,caps,krans,trollhatt,viking,soppkrone",
       "face:briller,solbriller,bart",
       "neck:sloyfe,skjerf,medalje",
-      "back:bladkappe,sekk,ballong,vinger,soppkappe",
+      "back:bladkappe,sekk,ballong,vinger,soppkappe,elvekappe",
       "trail:blader,bobler,stjerner,regnbue,gull",
-      "glimt:kg-bla,kg-rosa,kg-gronn",
-      "coat:vinter,skogvakt,stjernefrakk",
+      "glimt:kg-bla,kg-rosa,kg-gronn,kg-drage",
+      "coat:vinter,skogvakt,stjernefrakk,dragerustning",
     ]);
   });
 });

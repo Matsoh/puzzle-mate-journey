@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { PUZZLE_PASS, adventureOf, puzzleResult, puzzleSet, stationOf, stationState, type AdventureReward } from "@/lib/adventure";
 import { monsterPortrait } from "@/lib/monsters";
 import { getProgress, updateProgress } from "@/lib/progress";
+import bank from "@/data/trainer-bank.json";
 import { getPuzzle } from "@/lib/puzzles";
 import { play, unlockAudio } from "@/lib/sound";
 import { cn } from "@/lib/utils";
@@ -58,7 +59,9 @@ function Station() {
     );
   }
   const { def, world } = station;
-  const puzzle = ids[current] ? getPuzzle(ids[current]!) : undefined;
+  const key = ids[current];
+  const extra = world.n === 2 ? bank.find(q=>q.id===key) : undefined;
+  const puzzle = key ? getPuzzle(key) ?? (extra && {...extra,themes:extra.lichessThemes}) : undefined;
   const solved = results.filter(Boolean).length;
   const again = () => { setRound((r) => r + 1); setCurrent(0); setResults([]); setReward(null); };
 

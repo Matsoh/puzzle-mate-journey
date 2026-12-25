@@ -1,3 +1,6 @@
+import type { AdventureState } from "@/lib/adventure";
+import type { RiverEvent } from "@/lib/vargoth";
+import { VARGOTH, councilBank } from "@/lib/river-quests";
 // Selve eventyret: binder styring, fysikk, kamera, skapninger, skatter og bilde sammen, 60 ganger i sekundet.
 // Regler (hvem er åpen, hva er premien, hva er Elo) kommer utenfra gjennom `Port` – her bestemmes aldri noe slikt.
 import * as THREE from "three";
@@ -70,6 +73,8 @@ export type Port = {
   phase: () => Phase;
   checkpoint: (p: Phase) => void;
   victory: () => void;
+  riverState: () => AdventureState;
+  advanceRiver: (e:RiverEvent) => void;
   hasDock: () => boolean;
   discoverDock: () => void;
   lastBank: () => number;
@@ -230,6 +235,7 @@ export class Adventure {
   /** Appen sier fra når noe er endret (parti spilt, drakt byttet, arket lukket). */
   sync() {
     this.view = this.port.view();
+    if(this.journey)this.journey.progress=this.port.riverState();
     const list = this.view.scenes["forest"] ?? [];
     for (const a of this.actors) {
       const v = list.find((s) => s.id === `adv:${a.home.station}`) ?? null; a.view = v;
@@ -276,6 +282,17 @@ export class Adventure {
         this.port.reduced,
       );
   }
+  goBank(bank:number) {
+    if(!this.port.hasDock())return;
+    if(!this.journey)this.travelRiver(true);
+    const j=this.journey;
+    if(!j)return;
+    j.progress=this.port.riverState();
+    if(!j.landed)j.skip();
+    j.visit(bank);
+    if(bank===6 && j.sunny)j.gate=true;
+    this.emit();
+  }
   travelRiver(shortcut = false) {
     if (
       !riverOpen(this.view.world) ||
@@ -302,6 +319,9 @@ export class Adventure {
       this.port.lastBank(),
       this.port.riverAllies(),
     );
+    this.journey.progress=this.port.riverState();
+    this.journey.store=event=>{this.port.advanceRiver(event);return this.port.riverState()};
+    this.journey.collect=id=>{this.port.found(id);sfx.bell();return this.port.riverState()};
     this.place({ x: 0, y: LEVELS.top, z: -70.5, face: Math.PI, yaw: 0 });
     this.body.rest = false;
     this.body.gaze = null;
@@ -346,7 +366,7 @@ export class Adventure {
   }
   riverMap(stop?: number) {
     const j = this.journey;
-    if (!j?.landed || j.fight?.frozen) return;
+    if (!j?.landed || j.fight?.frozen || j.blocked) return;
     if (stop !== undefined && j.map) j.visit(stop);
     else j.map = !j.map;
     this.input.reset();
@@ -358,19 +378,20 @@ export class Adventure {
     const fight = j.fight, phase = fight?.phase;
     const allies = j.allies;
     fight?.trial?.clock(performance.now());
+    j.quest?.q.clock(performance.now());
     const previous = j.chapter,
       lit = j.glow;
     j.step(dt, this.input.read(dt));
-    if (!j.fight?.frozen) this.t += dt;
+    if (!j.fight?.frozen && !j.blocked) this.t += dt;
     if (j.fight?.phase === "cast" && phase !== "cast") sfx.glim();
     if (j.fight?.frozen && phase !== j.fight.phase) this.input.reset();
-    if (j.allies !== allies && j.fight) this.port.freeGuardian(j.fight.id);
+    if (j.allies !== allies && j.fight) {this.port.freeGuardian(j.fight.id);j.progress=this.port.riverState()}
     if (j.chapter !== previous) {
       this.input.reset();
       if (j.chapter === "cross") sfx.glim();
     }
-    if (j.furthest > reached) this.port.discoverBank(j.furthest);
-    const key = j.chapter + (j.landed ? j.location + (j.hint ?? "") + (j.fight?.key ?? "") : "");
+    if (j.furthest > reached) {this.port.discoverBank(j.furthest);j.progress=this.port.riverState()}
+    const key = j.chapter + (j.landed ? j.location + j.riverKey + String(j.atBarrier) + (j.hint ?? "") + (j.fight?.key ?? "") : "");
     if (this.journeyKey !== key) {
       this.journeyKey = key;
       this.emit();
@@ -394,11 +415,14 @@ export class Adventure {
       if (j.landed && !this.landed) {
         this.landed = true;
         this.port.discoverDock();
+        j.progress=this.port.riverState();
         this.input.reset();
       }
       if (j.glow > lit) sfx.glim();
       this.post.tint.set(1, 1, 1.03);
       this.post.glow = 0.36;
+      const tint = colorOf(look.style?.glimt) ?? 0xffd65c;
+      if(tint!==this.glimHex){this.glimHex=tint;(this.glimBody.material as THREE.MeshLambertMaterial).color.setHex(tint)}
       this.river.step(j, this.camera, this.body, this.glim.group, dt, look);
     }
     this.music.mood = 1;
@@ -616,7 +640,7 @@ export class Adventure {
     this.alfRig.dispose();
     this.gone = true; this.keepAlf();
     cancelAnimationFrame(this.raf); this.paused = true; this.watch.disconnect(); this.input.dispose(); this.post.dispose(); this.mirror(false); this.body.dispose();
-    this.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh || (o as THREE.Points).isPoints) { m.geometry.dispose(); for (const x of Array.isArray(m.material) ? m.material : [m.material]) x.dispose(); } });
+    this.scene.traverse((o) => { if(o instanceof THREE.InstancedMesh)o.dispose(); const m = o as THREE.Mesh; if (m.isMesh || (o as THREE.Points).isPoints) { m.geometry.dispose(); for (const x of Array.isArray(m.material) ? m.material : [m.material]) x.dispose(); } });
     cells.length = 0; this.gl.dispose(); this.gl.forceContextLoss(); this.host.replaceChildren();
   }
   /** Arket er lukket uten at han gikk til et parti. */
@@ -647,7 +671,7 @@ export class Adventure {
     this.raf = requestAnimationFrame(this.frame);
     // While the board is up the scene is still. Keep the wall clock alive
     // without rendering the entire forest at the display refresh rate.
-    const frozen = this.battle?.frozen || this.journey?.fight?.frozen || this.journey?.map;
+    const frozen = this.battle?.frozen || this.journey?.fight?.frozen || this.journey?.blocked || this.journey?.map;
     if (frozen && now - this.last < 100) return;
     const real = (now - this.last) / 1000; this.last = now;
     this.step(Math.min(this.journey && !this.journey.landed ? 0.16 : 0.05, Math.max(0.001, real)));
@@ -1382,6 +1406,18 @@ export class Adventure {
   /** Tilbake fra brettet: stjerne, mynter, Elo – og kanskje en port som åpner seg. */
   private homecoming(r: LastResult) {
     this.pending = null; this.focus = null; this.shot = null;
+    if(r.station.startsWith("w2:")){
+      this.goBank(r.station===VARGOTH ? 6 : councilBank(r.station));
+      const j=this.journey;
+      if(j){
+        j.gate=false;
+        j.victory=r.station===VARGOTH&&r.openedWorld===3&&j.sunny;
+        if(r.station==="w2:knight"&&r.outcome==="win")j.friend=4;
+        j.say(r.outcome==="win" ? "Seier · "+r.coins+" mynter · "+r.eloAfter+" Elo" : "Seglene er trygge. Prøv på nytt når du er klar.",5);
+        this.emit();
+      }
+      return;
+    }
     const a = this.actors.find((x) => x.c.id === r.station); if (!a) return;
     const h = this.hero, c = a.c; talk(c, false); c.calm = 9;
     if (Math.hypot(h.x - c.x, h.z - c.z) > 7) { const p = this.ground.push(c.x + 1.4, c.z + 2, c.y, FEEL.radius, FEEL.height); this.place({ x: p.x, y: this.ground.floor(p.x, p.z, c.y + 0.5).y, z: p.z, face: Math.atan2(c.x - p.x, c.z - p.z), yaw: 0 }); }

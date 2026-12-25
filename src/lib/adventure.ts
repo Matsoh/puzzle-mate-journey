@@ -1,3 +1,4 @@
+import { VARGOTH, VARGOTH_ELO, VARGOTH_XP, COUNCILS, dragon, riverSets, councilBank, readyBank, chainsOff, canFaceDragon, seals, RUNES, liberated } from "./river-quests";
 import { BANKS, savedGuards } from "./river-path";
 // Eventyret – «Veien til 2000»: seks verdener, monstre å slå i sjakk, gåter å løse, en minisjef i
 // enden av hver verden og Kong Magnus (2000) i den siste. Ren logikk; testet i adventure.test.ts.
@@ -8,8 +9,8 @@ import { BANKS, savedGuards } from "./river-path";
 //    2000 betyr at han faktisk har slått en motstander på 2000.
 //  · Verdenen holder alltid selv til taket: førstepremiene på stien er nok mynter til å nå det, og har
 //    han slått alle på stien, står tallet på taket og sjefen våkner – han kan aldri bli stående fast.
-//  · Vanlige monstre blir aldri mye sterkere enn han selv er akkurat nå (den skjulte spillestyrken
-//    i Progress.rating), så partiene er til å vinne. Det er sjefene som er prøven.
+//  · Gaffelskogen tilpasser vanlige monstre til Progress.rating. I Bindingselva har alle fast styrke.
+//    Vargoth krever sju segl, minst 1640 eventyr-Elo og de tre første fasene før sluttpartiet.
 //  · Hvert monster og hver gåte gir en stor myntpremie første gang. Omkamper gir litt, med dagstak.
 //
 // Bondelandsbyen er navet. Verdenene følger regionene og pensumet i skolen (verden 1 = 2. klasse osv.).
@@ -67,7 +68,7 @@ export type WorldDef = {
   /** What he learns here. */
   lesson: string;
   /** Which 3D scene shows this world; null until it is built. */
-  scene: "forest" | null;
+  scene: "forest" | "river" | null;
   stations: StationDef[];
   boss: BossDef;
 };
@@ -109,7 +110,7 @@ export const WORLDS: WorldDef[] = [
       "The Mushroom King punishes loose pieces. Play slow and safe: every piece protected, every move checked.",
     ),
   },
-  { n: 2, name: "Bindingselva", from: 1580, to: 1660, motto: "Hvert trekk har en grunn.", lesson: "Bindinger, fribønder og forsvar", scene: null, stations: [], boss: B("w2:boss", null, "Elvetrollet", "Minisjef i Bindingselva", 1620, 320, "Binder brikkene dine fast", "…", "…", "…") },
+  { n: 2, name: "Bindingselva", from: 1580, to: 1660, motto: "Hvert trekk har en grunn.", lesson: "Bindinger, fribønder og forsvar", scene: "river", stations: COUNCILS.flat(), boss: dragon },
   { n: 3, name: "Kongeveien", from: 1660, to: 1750, motto: "Aktiv konge i sluttspillet.", lesson: "Bondesluttspill og stille trekk", scene: null, stations: [], boss: B("w3:boss", null, "Veikongen", "Minisjef på Kongeveien", 1710, 340, "Vinner sluttspill", "…", "…", "…") },
   { n: 4, name: "Tårnklippene", from: 1750, to: 1840, motto: "Tårnet bak fribonden.", lesson: "Tårnsluttspill", scene: null, stations: [], boss: B("w4:boss", null, "Klippekjempen", "Minisjef på Tårnklippene", 1800, 360, "Mester i tårnsluttspill", "…", "…", "…") },
   { n: 5, name: "Tåkefjellet", from: 1840, to: 1920, motto: "Planen før trekket.", lesson: "Planer og stille trekk", scene: null, stations: [], boss: B("w5:boss", null, "Tåkedragen", "Minisjef på Tåkefjellet", 1880, 380, "Har alltid en plan", "…", "…", "…") },
@@ -133,13 +134,16 @@ export type AdventureState = {
   riverDock?: boolean;
   riverBank?: number;
   riverAllies?: number;
+  riverRunes?: number;
+  vargothPhase?: 2 | 3 | 4;
+  dragonSteps?: number;
   /** The outfit he wears in the adventure. */
   wear?: OutfitId | null;
 };
 export const emptyAdventure = (): AdventureState => ({ v: 1, world: 1, coins: 0, cleared: {} });
 
 /** What can be found in each world. The places are in the level file (src/adventure/gaffelskogen.ts). */
-export const TREASURE: Record<number, { bells: number; gold: readonly string[] }> = { 1: { bells: 40, gold: ["giant", "fall", "island", "board", "lights"] } };
+export const TREASURE: Record<number, { bells: number; gold: readonly string[] }> = { 1: { bells: 40, gold: ["giant", "fall", "island", "board", "lights"] }, 2: { bells: 75, gold: [] } };
 export type OutfitId = "hat" | "leaf";
 /** Bluebells are the forest's own currency: exploring pays in looks. Coins and Elo are for the board only. */
 export const OUTFITS: { id: OutfitId; name: string; bells: number }[] = [{ id: "hat", name: "Sopphatten", bells: 20 }, { id: "leaf", name: "Bladkappen", bells: 40 }];
@@ -155,10 +159,13 @@ type Holder = { coins: number; adventure?: AdventureState | undefined; /** Mynte
 export function adventureOf(p: { adventure?: AdventureState | undefined }): AdventureState {
   const a = p.adventure as Partial<AdventureState> | undefined;
   if (!a || typeof a !== "object" || a.v !== 1) return emptyAdventure();
-  const world = Number.isInteger(a.world) ? Math.min(WORLDS.length + 1, Math.max(1, a.world!)) : 1;
+  let world = Number.isInteger(a.world) ? Math.min(WORLDS.length + 1, Math.max(1, a.world!)) : 1;
   const coins = typeof a.coins === "number" && Number.isFinite(a.coins) && a.coins > 0 ? Math.floor(a.coins) : 0;
   const cleared: Record<string, number> = {};
   if (a.cleared && typeof a.cleared === "object") for (const [k, v] of Object.entries(a.cleared)) if (stationOf(k) && Number.isInteger(v) && v > 0) cleared[k] = v;
+  // A numeric world or map visit by itself is never proof of the final win.
+  if(world > 2 && !cleared[VARGOTH]) world=2;
+  if(world <= 2) delete cleared[VARGOTH];
   const day = a.day && typeof a.day.day === "string" && Number.isInteger(a.day.rematches) && a.day.rematches >= 0 ? { day: a.day.day, rematches: a.day.rematches } : undefined;
   const finds: Record<string, number> = {};
   if (a.finds && typeof a.finds === "object") for (const k of Object.keys(a.finds)) if (isFind(k)) finds[k] = 1;
@@ -176,6 +183,22 @@ export function adventureOf(p: { adventure?: AdventureState | undefined }): Adve
       out.riverBank = a.riverBank;
     const allies = savedGuards(a.riverAllies, out.riverBank ?? 0);
     if (allies) out.riverAllies = allies;
+    const mask = a.riverRunes;
+    if (mask && Number.isInteger(mask) && mask > 0 && mask < 1 << RUNES.length) {
+      const valid = RUNES.reduce((bits,r,i)=>r.bank <= (out.riverBank ?? 0) ? bits | (mask & (1<<i)) : bits,0);
+      if (valid) out.riverRunes = valid;
+    }
+    if ((a.vargothPhase === 2 || a.vargothPhase === 3 || a.vargothPhase === 4)
+      && (canFaceDragon(out,eloOf(out)) || liberated(out))) {
+      out.vargothPhase = a.vargothPhase;
+      if (out.vargothPhase === 4 && !chainsOff(out)) out.vargothPhase = 3;
+    }
+    // A partial/corrupt save can keep a prefix of the chains. Never promote a phase on load.
+    if (!liberated(out) && out.vargothPhase !== 4 && out.riverRunes) {
+      const keep = out.vargothPhase === 3 ? (out.riverRunes & (1 << 7) ? 9 : 7) : 7;
+      out.riverRunes &= (1 << keep) - 1;
+    }
+    if (liberated(out) && Number.isInteger(a.dragonSteps) && a.dragonSteps! > 0) out.dragonSteps = Math.min(3,a.dragonSteps!);
   }
   if (OUTFITS.some((o) => o.id === a.wear) && canWear(out, a.wear!)) out.wear = a.wear!;
   return out;
@@ -187,7 +210,7 @@ export function findsIn(a: AdventureState, world: number): { bells: Set<number>;
   for (const k of Object.keys(a.finds ?? {})) if (k.startsWith(pre)) { const [, kind, id] = k.split(":"); if (kind === "bell") bells.add(Number(id)); else gold.add(id!); }
   return { bells, gold };
 }
-const bellsFound = (a: AdventureState) => Object.keys(a.finds ?? {}).filter((k) => k.includes(":bell:")).length;
+const bellsFound = (a: AdventureState) => Object.keys(a.finds ?? {}).filter((k) => k.startsWith("w1:bell:")).length;
 export const canWear = (a: AdventureState, id: OutfitId): boolean => bellsFound(a) >= OUTFITS.find((o) => o.id === id)!.bells;
 /** Picks up a treasure. Only once, only real ones – and it never touches coins or Elo. */
 export function withFind<T extends Holder>(p: T, id: string): T {
@@ -219,10 +242,10 @@ export function eloOf(a: AdventureState): number {
   if (pathCleared(a)) return ceilingOf(w);
   return Math.min(ceilingOf(w), w.from + ELO_PER_STEP * Math.floor(a.coins / COINS_PER_STEP));
 }
-/** The world's boss wakes when the Elo number has reached the ceiling – by coins, or by beating everyone on the path. */
-export const bossAwake = (a: AdventureState): boolean => { const w = worldOf(a); return !!w && eloOf(a) >= ceilingOf(w); };
+/** Vargoth can be challenged below the world's ceiling but needs all seven river seals. */
+export const bossAwake = (a: AdventureState): boolean => { const w = worldOf(a); return w?.n === 2 ? canFaceDragon(a, eloOf(a)) : !!w && eloOf(a) >= ceilingOf(w); };
 /** Coins until the next +5 (0 while the boss holds the number back). */
-export const coinsToNext = (a: AdventureState): number => (finished(a) || bossAwake(a) ? 0 : COINS_PER_STEP - (a.coins % COINS_PER_STEP));
+export const coinsToNext = (a: AdventureState): number => (finished(a) || eloOf(a) >= ceilingOf(worldOf(a)!) ? 0 : COINS_PER_STEP - (a.coins % COINS_PER_STEP));
 
 /** Coins won in chess: into the purse, and counted towards Elo. Gifts (chest, cinema) do not go through here. */
 export function withChessCoins<T extends Holder>(p: T, n: number): T {
@@ -239,21 +262,27 @@ for (const w of WORLDS) {
 export function stationOf(id: string) { return ALL.get(id); }
 
 export type StationState = "locked" | "open" | "done";
-/** Stations open a few at a time in the order of the path; the boss opens when the Elo number is at the ceiling (a cleared path puts it there). */
+/** The forest opens in path order. The river uses bank objectives and a separate check for the final match. */
 export function stationState(a: AdventureState, id: string): StationState {
   const s = ALL.get(id);
   if (!s) return "locked";
+  if (s.world.n>2 && !liberated(a))return "locked";
+  if (id === VARGOTH) {
+    if (liberated(a)) return "done";
+    return canFaceDragon(a,eloOf(a)) && chainsOff(a) ? "open" : "locked";
+  }
   if (a.cleared[id]) return "done";
   if (s.world.n > a.world) return "locked";
   if (s.def.kind === "boss") return s.world.n < a.world ? "done" : s.def.figure && bossAwake(a) ? "open" : "locked";
+  if (s.world.n === 2) return readyBank(a, councilBank(id)) ? "open" : "locked";
   // The first few unbeaten stations along the path are open.
   const ahead = s.world.stations.slice(0, s.index).filter((x) => !a.cleared[x.id]).length;
   return s.world.n < a.world || ahead < OPEN_AHEAD ? "open" : "locked";
 }
 
-/** The strength a creature plays at against him: bosses are fixed, ordinary monsters never run far ahead of him. */
+/** Bosses and river challengers have fixed strength. Other monsters scale to his hidden rating. */
 export function playElo(def: StationDef | BossDef, strength: number): number {
-  if (def.kind === "boss") return def.elo;
+  if (def.kind === "boss" || def.id.startsWith("w2:")) return def.elo;
   return Math.max(MIN_PLAY_ELO, Math.min(def.elo, Math.round(strength) + SOFT_GAP));
 }
 
@@ -264,11 +293,11 @@ export function adventureOpponent(opp: string | undefined, strength: number): Op
   if (!isAdventureOpponent(opp)) return undefined;
   const { def } = ALL.get(opp.slice(ADV_PREFIX.length))!;
   if (!def.figure) return undefined;
-  return { id: opp, name: def.name, elo: playElo(def, strength), emoji: def.kind === "boss" ? "👑" : "👾", hue: def.kind === "boss" ? 45 : 130, portrait: monsterPortrait(def.figure), style: def.style, line: def.line, winLine: def.winLine };
+  return { id: opp, name: def.name, elo: playElo(def, strength), emoji: def.kind === "boss" ? "👑" : "👾", hue: def.kind === "boss" ? 45 : 130, portrait: def.id === VARGOTH ? "/monsters/vargoth.svg" : monsterPortrait(def.figure), style: def.style, line: def.line, winLine: def.winLine };
 }
 
 export type GameOutcome = "win" | "draw" | "loss";
-export type AdventureReward = { coins: number; first: boolean; openedWorld: number | null; eloBefore: number; eloAfter: number };
+export type AdventureReward = { coins: number; xpOverride?: number; first: boolean; openedWorld: number | null; eloBefore: number; eloAfter: number };
 
 /** A finished game against a creature. Only a win changes anything; losing never costs Elo. */
 export function gameResult<T extends Holder>(p: T, stationId: string, outcome: GameOutcome, day: string): { p: T; reward: AdventureReward } {
@@ -293,7 +322,8 @@ export function gameResult<T extends Holder>(p: T, stationId: string, outcome: G
     openedWorld = a.world;
   }
   const next = withChessCoins({ ...p, adventure: a }, coins);
-  return { p: next, reward: { coins, first, openedWorld, eloBefore, eloAfter: eloOf(adventureOf(next)) } };
+  const xp = first && stationId === VARGOTH ? { xpOverride: VARGOTH_XP } : {};
+  return { p: next, reward: { coins, first, openedWorld, eloBefore, eloAfter: eloOf(adventureOf(next)), ...xp } };
 }
 
 /** A finished puzzle station: `solved` of the five were right at the first try. */
@@ -313,6 +343,7 @@ const sets = new Map<number, Map<string, string[]>>();
 export function puzzleSet(stationId: string, all: Puzzle[] = PUZZLES): string[] {
   const s = ALL.get(stationId);
   if (!s || s.def.kind !== "puzzle") return [];
+  if (s.world.n === 2) return [...(riverSets[stationId] ?? [])];
   const cached = all === PUZZLES ? sets.get(s.world.n) : undefined;
   if (cached) return cached.get(stationId) ?? [];
   const byRating = [...all].sort((x, y) => x.rating - y.rating || x.id.localeCompare(y.id));
@@ -387,8 +418,9 @@ export function adventureView(p: { adventure?: AdventureState | undefined }, str
   const next = finished(a) ? "Du har slått Kong Magnus. Du er en 2000-spiller!"
     : w.n === 2
       ? a.riverDock
-        ? "Reis til Tåkebrygga fra skogmenyen. Åpne elvekartet for å besøke kjente steder."
+        ? awake ? "Møt Vargoth ved Elveborgen. Vinn sluttpartiet for å åpne Kongeveien." : `Reis via Tåkebrygga · ${seals(a)}/7 segl. Du må ha minst ${VARGOTH_ELO} Elo og slå Vargoth.`
         : "Gå gjennom portalen bak Soppkongens trone i Gaffelskogen."
+    : w.n === 3 && liberated(a) ? "Kongeveien er låst opp. Reis til porten ved Elveborgen."
     : !w.scene ? `${w.name} åpner snart. Samle mynter i mellomtiden.`
     : awake ? `${w.boss.name} har våknet! Slå minisjefen for å komme videre.`
     : open ? `Neste: ${open.name}` : `Samle mynter ved brettet til du har ${ceilingOf(w)} Elo – da våkner ${w.boss.name}.`;

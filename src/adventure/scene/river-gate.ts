@@ -125,14 +125,17 @@ export class RiverGate {
     this.wheel.add(new T.Mesh(merge(runes), material));
     const speck = new T.OctahedronGeometry(0.038),
       spark = new T.MeshBasicMaterial({ color: new T.Color(0.46, 2.3, 2.7) });
+    const motes = new T.InstancedMesh(speck, spark, 48);
     for (let i = 0; i < 48; i++) {
-      const m = new T.Mesh(speck, spark),
+      const m = new T.Object3D(),
         a = i * 2.4,
         rad = r.range(1.44, 3.55);
       m.position.set(rad * sin(a), rad * cos(a), r.range(0.5, 2.4));
       m.scale.setScalar(r.range(0.44, 1.55));
-      this.motes.add(m);
+      m.updateMatrix();
+      motes.setMatrixAt(i, m.matrix);
     }
+    this.motes.add(motes);
     this.beam.position.set(0, -0.61, 1.9);
     this.root.add(stone, iris, this.wheel, this.motes, this.beam);
   }

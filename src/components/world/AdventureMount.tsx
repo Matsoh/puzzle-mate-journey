@@ -3,9 +3,10 @@ import { Camera, Compass, Hand, House, Map as MapIcon, Menu, Shirt, Sparkles, Ro
 import type { Adventure, Hud } from "@/adventure/scene/game";
 import type { AlfView } from "@/adventure/alf";
 import { GOLD } from "@/adventure/gaffelskogen";
-import { lastSpot, rememberSpot, setPlace, takeResult, takeWish } from "@/adventure/session";
+import { lastSpot, rememberSpot, setPlace, takeResult, takeWish, takeRiver } from "@/adventure/session";
 import "./alf.css";
 import { RiverHud } from "./RiverHud";
+import { advanceRiver } from "@/lib/vargoth";
 import { discoverDock, discoverBank, freeGuardian } from "@/lib/river";
 import { KingHud } from "./KingHud";
 import { KING, kingVictory, savePhase } from "@/lib/king";
@@ -61,6 +62,8 @@ export function AdventureMount({ active, act, open, onFail }: { active: boolean;
             phase: () => adventureOf(getProgress()).kingPhase ?? 1,
             checkpoint: (phase) => updateProgress((p) => savePhase(p, phase)),
             victory: () => updateProgress((p) => kingVictory(p, today())),
+            riverState: () => adventureOf(getProgress()),
+            advanceRiver: event => updateProgress(p=>advanceRiver(p,event)),
             hasDock: () => adventureOf(getProgress()).riverDock === true,
             discoverDock: () => updateProgress((p) => discoverDock(p)),
             riverAllies: () => adventureOf(getProgress()).riverAllies ?? 0,
@@ -84,7 +87,11 @@ export function AdventureMount({ active, act, open, onFail }: { active: boolean;
   useEffect(() => {
     if (!game) return;
     game.pause(!active);
-    if (active && !seen() && !document.querySelector(".ward")) { try { localStorage.setItem(INTRO, "1"); } catch { /* privat vindu */ } game.intro(); }
+    if(active){
+      const bank=takeRiver();
+      if(bank!==null)game.goBank(bank);
+    }
+    if (active && !game.journey && !seen() && !document.querySelector(".ward")) { try { localStorage.setItem(INTRO, "1"); } catch { /* privat vindu */ } game.intro(); }
     if (!active) rememberSpot(game.spot());
   }, [game, active]);
   useEffect(() => { if (game && active) game.sync(); }, [game, active, p.adventure, p.villageHero, p.avatar, p.village]);

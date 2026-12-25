@@ -7,9 +7,10 @@ import { MuteToggle } from "@/components/AppHeader";
 import { LogoutButton, SyncStatus } from "@/components/SyncStatus";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { AvatarImage } from "@/components/PlayerAvatar";
-import { askFor, getPlace, setPlace } from "@/adventure/session";
+import { askRiver, askFor, getPlace, setPlace } from "@/adventure/session";
 import { ADV_PREFIX, PUZZLE_PASS, PUZZLE_SET, REMATCH_COINS, adventureOf, bossAwake, ceilingOf, eloOf, playElo, stationOf, stationState } from "@/lib/adventure";
 import type { PartKey } from "@/lib/avatar";
+import { VARGOTH, VARGOTH_ELO, seals } from "@/lib/river-quests";
 import { KING, startingHealth } from "@/lib/king";
 import { monsterPortrait } from "@/lib/monsters";
 import { TIME_CONTROLS, createChallenge, onlineAvailable, type TimeControlId } from "@/lib/online";
@@ -99,7 +100,7 @@ export function useWorldSheets(): WorldController {
       if (a.to === "/stigen") void navigate({ to: "/stigen", search: { boss: a.boss } });
       else if (a.to === "/kino") void navigate({ to: "/kino", search: { klipp: undefined } });
       else void navigate({ to: a.to });
-    } else if (a.type === "place") { if (a.open) askFor(a.open); setPlace(a.place); }
+    } else if (a.type === "place") { if (a.open) askFor(a.open); if(a.river!==undefined)askRiver(a.river); setPlace(a.place); }
     else if (a.type === "sheet") {
       if (a.sheet === "encounter" && a.arg) setEnc(a.arg);
       else if (a.sheet === "shadow" && a.arg) setShadow(Number(a.arg));
@@ -125,7 +126,7 @@ export function useWorldSheets(): WorldController {
       {inbox && <InboxSheet onClose={() => setInbox(false)} onOpen={(id) => { setInbox(false); setEnc(id); }} />}
       {settings && <SettingsSheet onClose={() => setSettings(false)} />}
       {friend && <FriendSheet id={friend} onClose={() => setFriend(null)} />}
-      {adv && <AdventureSheet id={adv} onClose={() => setAdv(null)} onPlay={(tc) => { const id = adv; setAdv(null); void navigate({ to: "/parti", search: { opp: ADV_PREFIX + id, elo: undefined, tc, color: "r", tour: undefined, round: undefined, enc: undefined } }); }} onSolve={() => { const id = adv; setAdv(null); void navigate({ to: "/eventyr", search: { s: id } }); }} />}
+      {adv && <AdventureSheet id={adv} onClose={() => setAdv(null)} onPlay={(tc) => { const id = adv; if(id.startsWith("w2:"))setPlace("forest"); setAdv(null); void navigate({ to: "/parti", search: { opp: ADV_PREFIX + id, elo: undefined, tc, color: "r", tour: undefined, round: undefined, enc: undefined } }); }} onSolve={() => { const id = adv; if(id.startsWith("w2:"))setPlace("forest"); setAdv(null); void navigate({ to: "/eventyr", search: { s: id } }); }} />}
     </>
   );
   return { act, ui, open: adv };
@@ -226,7 +227,7 @@ function AdventureSheet({ id, onClose, onPlay, onSolve }: { id: string; onClose:
   return (
     <Sheet label="Eventyret" onClose={onClose} side={getPlace() === "forest"}>
       <div className="adv-portrait mx-auto grid place-items-center" style={{ height: 150 }}>
-        <img src={monsterPortrait(figure)} alt="" width={150} height={150} draggable={false} />
+        <img src={id === VARGOTH ? "/monsters/vargoth.svg":monsterPortrait(figure)} alt="" width={150} height={150} draggable={false} />
       </div>
       <p className="celebrate__eyebrow">{boss ? `Minisjef · ${world.name}` : `${def.title} · ${world.name}`}</p>
       <h2 className="celebrate__title">{def.name}</h2>
@@ -256,7 +257,13 @@ function AdventureSheet({ id, onClose, onPlay, onSolve }: { id: string; onClose:
             ? ` · åpner ${world.n < 6 ? "neste verden" : "tronen"}`
             : ""}
       </p>
-      {boss && state === "locked" && (
+      {id === VARGOTH && state === "locked" && (
+        <p className="mt-2 text-sm font-medium">
+          Du har {seals(a)} av 7 segl og {eloOf(a)} eventyr-Elo. Du trenger alle seglene og minst {VARGOTH_ELO} Elo.
+          Fullfør de tre første fasene ved Elveborgen for å spille sluttpartiet.
+        </p>
+      )}
+      {boss && id !== VARGOTH && state === "locked" && (
         <p className="mt-2 text-sm font-medium">
           {def.name} våkner når du har slått alle i {world.name}
           {bossAwake(a)

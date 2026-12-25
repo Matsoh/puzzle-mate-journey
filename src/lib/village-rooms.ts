@@ -1,5 +1,6 @@
 // What can be put on a sign, on a shelf or on the arena screen. These
 // projections never start a game or award a credit.
+import { liberated } from "./river-quests";
 import { adventureOf } from "./adventure";
 import { periodDone, type Period } from "./curriculum";
 import type { Progress } from "./progress";
@@ -22,6 +23,8 @@ export function houseSigns(p: Progress, periods: Period[], day: string, tour: To
       seat.board.result ? "Partiet ditt er ferdig. Se resultatene fra de andre bordene." :
       `Bord ${seat.no} · ${seat.opp.name} venter. Du har ${seat.color === "w" ? "hvit" : "svart"}.`,
     honours,
+    dragonTrophy: liberated(adventureOf(p)),
+    riverDock: !!adventureOf(p).riverDock,
     kingTrophy: !!adventureOf(p).cleared["w1:boss"],
     podiumCount: p.tourPodiums ?? 0,
   };

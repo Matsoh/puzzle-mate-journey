@@ -27,7 +27,7 @@ describe("the six worlds", () => {
     for (const w of WORLDS) {
       const games = w.stations.filter((s) => s.kind === "monster");
       games.forEach((s, i) => { if (i) expect(s.elo, s.id).toBeGreaterThan(games[i - 1]!.elo); if (i) expect(s.coins).toBeGreaterThan(games[i - 1]!.coins); });
-      if (games.length) { expect(games[0]!.elo).toBeLessThan(w.from - 150); expect(w.boss.elo).toBeGreaterThan(games[games.length - 1]!.elo); }
+      if (games.length) { if (w.n === 1) expect(games[0]!.elo).toBeLessThan(w.from - 150); else expect(games[0]!.elo).toBeGreaterThanOrEqual(w.from); expect(w.boss.elo).toBeGreaterThan(games[games.length - 1]!.elo); }
     }
   });
 
@@ -93,7 +93,7 @@ describe("Elo: 100 coins is +5, and the boss holds the number back", () => {
 
   it("reads broken or foreign data as a fresh adventure", () => {
     for (const bad of [undefined, null, 7, "x", { v: 2 }, { v: 1, world: "3" }]) expect(adventureOf({ adventure: bad as never })).toMatchObject({ world: 1, coins: 0 });
-    expect(adventureOf({ adventure: { v: 1, world: 99, coins: -5, cleared: { "w1:nubb": 2, nope: 1, "w1:slimo": -1 } } as never })).toEqual({ v: 1, world: 7, coins: 0, cleared: { "w1:nubb": 2 } });
+    expect(adventureOf({ adventure: { v: 1, world: 99, coins: -5, cleared: { "w1:nubb": 2, nope: 1, "w1:slimo": -1 } } as never })).toEqual({ v: 1, world: 2, coins: 0, cleared: { "w1:nubb": 2 } });
   });
 });
 
@@ -222,7 +222,7 @@ describe("what the world shows", () => {
     const v = adventureView(me(), 1520);
     expect(v.worlds.map((w) => w.state)).toEqual(["current", "locked", "locked", "locked", "locked", "locked"]);
     expect(v.worlds.map((w) => w.boss)).toEqual(["Soppkongen", "???", "???", "???", "???", "Kong Magnus"]);
-    expect(v.worlds.filter((w) => w.ready).map((w) => w.n)).toEqual([1]);
+    expect(v.worlds.filter((w) => w.ready).map((w) => w.n)).toEqual([1, 2]);
   });
 
   it("says what to do when the boss is awake, and where to find the river portal", () => {
@@ -235,7 +235,7 @@ describe("what the world shows", () => {
       next: expect.stringContaining("portalen bak Soppkongens trone"),
     });
     expect(after.scenes["forest"]!.every((s) => s.state !== "locked")).toBe(true);
-    expect(adventureView(me({ world: 7 }), 2000)).toMatchObject({ elo: 2000, bossAwake: false });
+    expect(adventureView(me({ world: 7, cleared: {"w2:boss":1} }), 2000)).toMatchObject({ elo: 2000, bossAwake: false });
   });
 });
 

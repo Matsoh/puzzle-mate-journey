@@ -159,7 +159,13 @@ export function trail(scene: T.Scene, mat: T.Material) {
     [129, 152],
     [152, 170.8],
   ] as const) {
-    trailSection(b, a, z);
+    if (a === 152) {
+      trailSection(b, 152, 153.4);
+      trailSection(b, 158.6, z);
+    } else if (a === 56) {
+      trailSection(b, 56, 66.5);
+      trailSection(b, 75.5, 76);
+    } else trailSection(b, a, z);
     const rope = a === 56,
       pier = a === 14 || a === 109,
       castle = a === 152;
@@ -210,7 +216,19 @@ export function trail(scene: T.Scene, mat: T.Material) {
       }
     b.mesh(scene, mat);
   }
-  return (v: number) => {
+  trailSection(b, 153.4, 158.6);
+  const floor = b.mesh(scene, mat);
+  const gaps = [66.5, 69.5, 72.5].map((d) => {
+    trailSection(b, d, d + 3);
+    return b.mesh(scene, mat);
+  });
+  return (v: number, mask = 7, dt = 0.05, sink = false) => {
+    floor.position.y = Math.max(-6, Math.min(0, floor.position.y + (sink ? -1 : 1) * dt * 6));
+    gaps.forEach((m, i) => {
+      const built = (mask & (1 << i)) !== 0;
+      m.position.y = built ? Math.min(0, m.position.y + dt * 7) : -3.6;
+      m.visible = built;
+    });
     if (last === v) return;
     last = v;
     bridge.visible = v > 0;

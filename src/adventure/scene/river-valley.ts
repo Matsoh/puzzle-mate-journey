@@ -343,12 +343,16 @@ export function valley(scene: T.Scene, tick: T.IUniform<number>) {
       scene.add(a);
     }
   }
-  // drifting mists, layered between shore and spires
+  // Same shader and UVs. Batch distant veils by depth band to leave room for animated combat.
+  const veils: T.BufferGeometry[][] = [[], [], []];
   for (let i = 0; i < 18; i++) {
     const a = new T.Mesh(new T.PlaneGeometry(r.range(24, 71), r.range(3, 8)), haze);
     a.position.set(r.range(-34, 34), r.range(0.7, 5.2), r.range(-174, -22));
-    scene.add(a);
+    veils[Math.floor(-a.position.z / 60)]!.push(
+      a.geometry.translate(a.position.x, a.position.y, a.position.z),
+    );
   }
+  for (const group of veils) if (group.length) scene.add(new T.Mesh(merge(group), haze));
   scene.add(instanced(tint(lump(r, 1, 0.21), 0xffffff), stone, cliff, false));
   scene.add(instanced(tint(lump(r, 1, 0.15), 0xffffff), stone, caps, false));
   scene.add(

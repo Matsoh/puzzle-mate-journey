@@ -129,16 +129,32 @@ export function RiverCombatHud({ game, fight: f }: Props) {
           </small>
           <h2>{f.guard.name}</h2>
           <p>
-            {free
-              ? f.practice
-                ? "«Godt spilt! Skal vi reise videre sammen?»"
-                : "«" + f.guard.thanks + "»"
-              : "Du har beholdt alt du fant. Gå ut av feltet eller hopp rett før treffet. Kast Glimt når gullringen vises."}
+            {free && f.id === 1 && f.hunt && !f.practice
+              ? "Jeg kan løsne nettet, men bare du kan redde Lillekongen. Følg stien til kokongen!"
+              : free && f.id === 4 && f.hunt && !f.practice
+                ? "Én ed står igjen. Slå meg ved sjakkbrettet, så kjemper vi sammen."
+                : free
+                  ? f.practice
+                    ? "«Godt spilt! Skal vi reise videre sammen?»"
+                    : "«" + f.guard.thanks + "»"
+                  : "Du har beholdt alt du fant. Gå ut av feltet eller hopp rett før treffet. Kast Glimt når gullringen vises."}
           </p>
           <div>
-            <button onClick={() => game.riverAction((j) => (free ? j.finish(true) : j.retry()))}>
+            <button
+              onClick={() =>
+                game.riverAction((j) => {
+                  if (!free) return j.retry();
+                  j.finish(true);
+                  if (f.id === 4 && !j.canFollow(4)) j.council = true;
+                })
+              }
+            >
               {free ? <Heart size={17} /> : <RotateCcw size={17} />}
-              {free ? "Bli med meg" : "Prøv igjen"}
+              {free
+                ? game.journey?.canFollow(f.id)
+                  ? "Bli med meg"
+                  : "Til sjakkbrettet"
+                : "Prøv igjen"}
             </button>
             <button
               onClick={() =>
@@ -167,7 +183,7 @@ export function RiverCombatHud({ game, fight: f }: Props) {
         </div>
         <strong>{f.guard.name}</strong>
         <div aria-label={f.hp + " treff igjen"}>
-          {Array.from({ length: f.guard.health }, (_, i) => (
+          {Array.from({ length: f.guard.health + (f.hunt && f.id > 0 ? 1 : 0) }, (_, i) => (
             <Link2 key={i} size={19} color={i < f.hp ? "#ffe189" : "#6a6b88"} />
           ))}
         </div>

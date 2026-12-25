@@ -3,6 +3,7 @@ import { NOISE } from "./kit";
 const SKY = /*glsl*/ `
 ${NOISE}
 uniform float tick;
+uniform float dawn;
 varying vec3 ray;
 void main(){
  vec3 d=normalize(ray);
@@ -28,6 +29,10 @@ void main(){
  float fl=fbm(cloud+fbm(cloud*.4)*2.);
  float cl=smoothstep(.43,.76,fl)*smoothstep(.005,.18,d.y);
  sky=mix(sky,mix(vec3(.045,.046,.142),vec3(.36,.27,.43),1.-smoothstep(.35,.69,fl)),cl*.68);
+ vec3 morning=mix(vec3(1.,.57,.29),vec3(.074,.43,.86),smoothstep(.01,.55,d.y));
+ morning=mix(morning,vec3(1.,.93,.74),cl*.68);
+ morning+=vec3(1.,.74,.31)*(.78*exp(-4.*r)+1.84*exp(-21.*r)+2.7*(1.-smoothstep(.049,.055,r)));
+ sky=mix(sky,morning,dawn);
  gl_FragColor=vec4(mix(vec3(.107,.172,.275),sky,smoothstep(-.12,.046,d.y)),1.);
 }`;
 const CURRENT = /*glsl*/ `
@@ -66,6 +71,7 @@ void main(){
 // Render the skyline from below the surface to a small texture. Only the
 // distant shore and sky belong to this pass. The dock cannot occlude it.
 export class RiverSky {
+  readonly dawn = { value: 0 };
   readonly clock = { value: 0 };
   readonly lamp = { value: new T.Vector3() };
   private mirror = new T.PerspectiveCamera();
@@ -79,7 +85,7 @@ export class RiverSky {
       new T.ShaderMaterial({
         side: T.BackSide,
         depthWrite: false,
-        uniforms: { tick: this.clock },
+        uniforms: { tick: this.clock, dawn: this.dawn },
         vertexShader:
           "varying vec3 ray;void main(){ray=position;gl_Position=projectionMatrix*viewMatrix*vec4(position+cameraPosition,1.);}",
         fragmentShader: SKY,

@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="Vargoth">
+ <defs>
+  <linearGradient id="plate" x2="0" y2="1">
+   <stop stop-color="#3c9fa2"/><stop offset=".48" stop-color="#184461"/><stop offset="1" stop-color="#0b142d"/>
+  </linearGradient>
+  <linearGradient id="gold" x2=".33" y2="1"><stop stop-color="#fff4cd"/><stop offset=".45" stop-color="#f4ba62"/><stop offset="1" stop-color="#99623c"/></linearGradient>
+  <radialGradient id="eye"><stop stop-color="white"/><stop offset=".78" stop-color="#68ffff"/><stop offset="1" stop-color="#14dfed"/></radialGradient>
+  <g id="side">
+   <path d="M84 90Q22 60 25 12Q40 41 98 52" fill="url(#gold)" stroke="#152237" stroke-width="4"/>
+   <path d="M63 79 4 52 24 97 6 96 35 136 14 143 64 171Z" fill="url(#plate)" stroke="#163048" stroke-width="5"/>
+   <path d="M61 93 12 62M58 120 18 103M56 152 25 143" stroke="#44dfd4" stroke-width="3"/>
+   <path d="M94 161 Q30 120 11 203Q29 146 91 171" fill="url(#gold)"/>
+  </g>
+  <g id="face">
+   <path d="M45 83 108 108Q105 135 68 125Z" fill="#09132d" stroke="#0a1c30" stroke-width="6"/>
+   <path d="M59 95 101 111Q81 137 59 95" fill="url(#eye)"/>
+   <path d="m78 103 5 2-3 13Z" fill="#041625"/>
+   <path d="M41 73 108 103 99 86 75 70Z" fill="#245273" stroke="#ce9845" stroke-width="3"/>
+   <path d="m59 121 15 18 12-6-13 25Z" fill="#20788c"/>
+   <path d="m84 178 15 3-9 20Zm19 5 10 1-6 10Z" fill="#ffe6ba"/>
+   <ellipse cx="100" cy="150" rx="10" ry="6" fill="#091931" transform="rotate(25 100 150)"/>
+  </g>
+ </defs>
+ <use href="#side"/><use href="#side" transform="translate(240)scale(-1 1)"/>
+ <path d="M120 45 62 64 47 102 64 157 85 202 120 228 155 202 176 157 193 102 178 64Z" fill="url(#plate)" stroke="#061327" stroke-width="6"/>
+ <path d="m64 24 29 19L120 7l27 36 29-19-9 44-47-7-47 7Z" stroke="url(#gold)" stroke-width="5" fill="#11182b"/>
+ <path d="m120 26-10 19 10 13 10-13Zm0 40-10 13 10 13 10-13Zm0 32-6 8 6 8 6-8Z" fill="url(#eye)"/>
+ <ellipse cx="120" cy="180" rx="43" ry="27" fill="#190f24"/>
+ <path d="M120 120Q55 127 78 172Q120 194 162 172Q185 127 120 120" fill="url(#plate)" stroke="#29627b" stroke-width="4"/>
+ <use href="#face"/><use href="#face" transform="translate(240)scale(-1 1)"/>
+</svg>

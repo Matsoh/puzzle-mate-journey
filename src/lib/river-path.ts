@@ -37,7 +37,7 @@ export const riverX = (d: number) =>
   11.8 * blend(d, 26, 47) +
   14.5 * blend(d, 51, 77) -
   15.2 * blend(d, 100, 136) +
-  10.2 * blend(d, 140, 163);
+  10.2 * blend(d, 140, 154);
 export const riverFloor = (d: number) =>
   PIER.floor -
   0.76 * blend(d, 1.6, 6) +
@@ -48,7 +48,7 @@ export const riverFloor = (d: number) =>
   6.6 * (blend(d, 81, 91) - blend(d, 99, 109)) +
   0.29 * blend(d, 109, 112) +
   2.96 * blend(d, 127, 140) +
-  3.92 * blend(d, 152, 169);
+  3.92 * blend(d, 158, 169);
 export const riverWidth = (d: number) =>
   PIER.half -
   2.42 * blend(d, 1.4, 2.4) +
@@ -58,8 +58,8 @@ export const riverWidth = (d: number) =>
   2.15 * blend(d, 76, 82) -
   1.6 * blend(d, 105, 110) +
   3.35 * blend(d, 126, 132) -
-  3.1 * blend(d, 147, 153) +
-  1.4 * blend(d, 161, 168);
+  1.2 * blend(d, 147, 153) -
+  0.5 * blend(d, 161, 168);
 
 // One stable bit per guardian. The encounter starts a little beyond the map stop.
 export const GUARDS = [

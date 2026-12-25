@@ -134,10 +134,13 @@ export function combatScene(scene: T.Scene) {
       if (!j.landed) continue;
       const g = GUARDS[i];
       if (!g) {
-        if (i === 5 && d < 9) {
+        if (i === 5 && d < 13) {
           body.visible = true;
           body.position.set(-2.03 + 0.21 * sin(t), 0.98 + 0.19 * cos(t * 2), -4.18);
-          body.rotation.y = 0.34 + 0.18 * sin(t);
+          if (d > 3.7) {
+            body.position.set(h.x + 0.89, H(d) + 0.61 + 0.14 * cos(3 * t), h.z + 0.88);
+            body.rotation.y = PI;
+          } else body.rotation.y = 0.34 + 0.18 * sin(t);
           body.scale.setScalar(0.86);
         } else if (i === 6 && d > 80 && d < 102) {
           body.visible = true;
@@ -163,13 +166,17 @@ export function combatScene(scene: T.Scene) {
         const target = g.start + 7,
           active = f?.id === i;
         const rise = active ? 1 : blend(d, g.start - 16, g.start - 9);
-        const hover = i === 2 ? 0.68 + sin(t * 3.6) * 0.23 : 0;
+        const lunge = active && charging ? sin(PI * f.flight * 0.87) : 0;
+        const hover =
+          i === 2 ? 0.91 + 1.4 * (1 - lunge) + sin(t * 3.6) * 0.17 : i === 0 ? 1.37 * lunge : 0;
+        const pursuit = i === 3 && !active ? blend(d, g.start - 13, g.start - 2) * 3 : 0;
+        const chase = target - pursuit - (i === 3 ? 3.6 : i === 2 || i === 0 ? 2.65 : 1.3) * lunge;
         body.visible = true;
-        const x = X(target);
+        const x = X(chase) + (h.x - X(chase)) * 0.72 * lunge;
         body.position.set(
           x,
-          H(target) + hover + 0.04 + 0.08 * Math.abs(sin(2.1 * t)) + 0.35 * recoil,
-          -target - 0.48 * recoil,
+          H(chase) + hover + 0.04 + 0.08 * Math.abs(sin(2.1 * t)) + 0.35 * recoil,
+          -chase - 0.48 * recoil,
         );
         body.rotation.y = Math.atan2(h.x - x, target - d);
         body.rotation.x = -recoil * 0.29 + (active && charging ? 0.21 * f.flight : 0);

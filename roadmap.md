@@ -451,3 +451,12 @@
 - Kontrollert: typesjekk og alle tester i prosjektmappen, Alf-testene med seks ulike frøsett, 40 lange liv med lagring og lasting underveis, og at samme lagring gir samme liv videre.
 - Ikke kontrollert: produksjonsbygg (lar seg ikke kjøre i verktøyet jeg har på Macen), kortet og hjernetegningen på skjerm, og iPad og iPhone. Noen må se at tegningen passer i boka til Alf.
 - Vurdert, ikke tatt inn: koblingsskjemaet til rundormen C. elegans (OpenWorm ConnectomeToolbox, 302 nerveceller) – lisensen for gjenbruk står ikke på siden, og hjernen har ikke noe sted der et ferdig koblingsskjema gjør nytte. Fluehjerne-prosjektene (eonsystemspbc/fly-brain, ca. 138 000 nerveceller, GPL-2.0; flybody, Apache-2.0) krever Python og grafikkort og kan ikke kjøre i spillet.
+
+## 60. Bindingselva og Vargoth
+
+- Sju områder med hvert sitt segl. Fem voktere, redning av Lillekongen, tre brospenn, båt med strøm og to skjulte brygger, giftfeller og 75 elveperler. Fredelig utforskning og perler gir ingen sjakkseier.
+- 12 motstandere fra 1580 til 1635 og åtte gåteserier med fem stillinger hver. Vinn et parti eller klar fire av fem på første forsøk for å få områdets segl. I ruinene må Den falne ridderen slås i et parti.
+- Sju segl og minst 1640 eventyr-Elo kreves ved Elveborgen. Unngå vannkanonen, treff tre skjell med Glimt, hopp mellom synkende steiner og løs tre lenker med 30 sekunder per stilling. Faser og løste lenker lagres.
+- Bare seier i sluttpartiet mot Vargoth på 1640 med 15 + 10 åpner porten til Kongeveien. Ved tap eller remis kan spilleren prøve partiet på nytt. Samme sjakkmotorer, skjulte spillestyrke og tidsbruk som før.
+- Første seier gir 500 mynter, 200 XP, dragerustning, elvekappe, Drageglimt, pokal og et egg som klekkes på tur langs elva. Dagslyset vender tilbake. Portalplassen kobler landsbyen til reisemålene. Selve Kongeveien kommer i neste kapittel.
+- Sjekket typesjekk, 557 tester og produksjonsbygg. Lokal prøveprofil i nettleser med 1635 og 1640, lenker, omlasting, sluttparti, oppgivelse og omkamp. Seier og belønninger er testet i logikken og med egen seiersprofil. Ingen fullspilt seier mot motoren eller test på fysisk mobil.

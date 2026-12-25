@@ -4,6 +4,7 @@
 // hus, utfordrerne på torget, de sju nivåene), og `actionOf` sier hva et trykk
 // betyr. 3D-fila tegner og kaller `act(id)` – den regner aldri ut regler selv.
 // Ren logikk; testet i world-game.test.ts.
+import { liberated } from "./river-quests";
 import { houseSigns } from "./village-rooms";
 import { ADV_PREFIX, adventureView, eloOf, stationOf, stationState, adventureOf, type AdventureView } from "./adventure";
 import { avatarName } from "./avatar";
@@ -89,7 +90,7 @@ export type Action =
   | { type: "go"; to: GamePath; boss?: string }
   | { type: "sheet"; sheet: SheetKind; arg?: string }
   /** Through the gate: the adventure forest, or back to the village. */
-  | { type: "place"; place: "forest" | "village"; open?: "wardrobe" }
+  | { type: "place"; place: "forest" | "village"; open?: "wardrobe"; river?: number }
   | { type: "none" };
 
 const todayPeriods = (i: GameInput) => timetable(i.p, i.day, daysUntil(i.day, i.tournamentDate), i.repertoire);
@@ -164,7 +165,7 @@ export function todayCards(i: GameInput, c: WorldCtx = worldCtx(i)): Card[] {
   }));
   // The adventure first: the next creature on the road to 2000 (also how the adventure is reached when 3D cannot start).
   const adv = adventureView(p, p.rating);
-  const here = Object.values(adv.scenes).flat();
+  const here = Object.values(adv.scenes).flat().filter(s=>s.id.startsWith(ADV_PREFIX+"w"+adv.world+":"));
   const nextUp = here.find((s) => s.boss && s.state === "open") ?? here.find((s) => s.state === "open");
   if (nextUp) out.unshift({ id: nextUp.id, icon: nextUp.boss ? "♚" : nextUp.kind === "puzzle" ? "✦" : "⚔", title: `Eventyret · ${nextUp.name}`, sub: `${adv.name} · ${nextUp.sub}`, tone: nextUp.boss ? "alert" : "gold" });
   const opened = chestOpened(p, day);
@@ -266,6 +267,11 @@ export function actionOf(id: string, i: GameInput): Action {
   if (kind === "friend") return i.pals.includes(arg) ? { type: "sheet", sheet: "friend", arg } : { type: "none" };
   if (kind === "quest") { const q = dailyQuests(i.p, i.day).find((x) => x.id === arg); return q ? { type: "go", to: q.to } : { type: "none" }; }
   if (id === "gate") return { type: "go", to: ROUTES.school };
+  if(id==="place:river" || id==="place:crown"){
+    const a=adventureOf(i.p);
+    if(!a.riverDock || id==="place:crown"&&!liberated(a))return {type:"none"};
+    return {type:"place",place:"forest",river:id==="place:crown"?6:0};
+  }
   if (id === "place:wardrobe") return { type: "place", place: "forest", open: "wardrobe" };
   if (id === "place:forest" || id === "place:village") return { type: "place", place: id === "place:forest" ? "forest" : "village" };
   // A creature or a puzzle keeper in the adventure: only the ones that are open or already beaten.

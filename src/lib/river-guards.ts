@@ -1,3 +1,4 @@
+import { RUNES } from "./river-quests";
 import { Chess } from "chess.js";
 import { puzzleLine, DUEL_MS } from "./king";
 import { GUARDS, clamp, riverWidth, riverX } from "./river-path";
@@ -23,7 +24,17 @@ export const RIVER_LINES = [
   ["006pe", "Springeren sjakker fra f5 og dekker g7. Bonden på g6 er bundet til kongen."],
   ["01UyQ", "Fribonden lokker tårnet til d1. Tårnet på c1 binder det til kongen."],
   ["009BH", "Bonden på g7 er bundet av løperen på e5. Den kan ikke slå dronningen på h6."],
+  ["0KjMN", "Tårnet på a7 binder b-bonden. Springeren kan gi sjakk på a6 og ta tårnet på b8."],
+  [
+    "1L7Zg",
+    "Dronningen på g5 binder bonden til kongen. Springeren kan sjakke fra h5 og ta dronningen.",
+  ],
 ] as const;
+
+// Reserve Vargoth's three combinations for the castle, including on retries.
+const guardLines = RIVER_LINES.map((_, i) => i).filter(
+  (i) => !RUNES.slice(7).some((r) => r.line === i),
+);
 
 export class RiverTrial {
   readonly puzzle: ReturnType<typeof puzzleLine>;
@@ -109,9 +120,10 @@ export class RiverFight {
     public shield: boolean,
     private question: number,
     readonly practice = false,
+    readonly hunt = false,
   ) {
     this.guard = GUARDS[id]!;
-    this.hp = this.guard.health;
+    this.hp = this.guard.health + (hunt && id > 0 ? 1 : 0);
   }
   get depth() {
     return this.guard.start + 7;
@@ -120,7 +132,11 @@ export class RiverFight {
     return this.wave % 2 === 1;
   }
   get warning() {
+    if (this.hunt) return (this.magic ? 1.64 : 1.47) - this.id * 0.095;
     return (this.magic ? 2.25 : 2.04) - this.id * 0.1;
+  }
+  get snare() {
+    return this.hunt && (this.magic || this.id === 3);
   }
   get frozen() {
     return this.phase === "trial" || this.phase === "lost" || this.phase === "free";
@@ -144,6 +160,10 @@ export class RiverFight {
       case "intro":
         return this.practice ? "Klar for en vennskapskamp? Se etter gullringen!" : this.guard.line;
       case "warn":
+        if (this.snare)
+          return this.magic
+            ? "Lilla nett! Løp ut av feltet, hopp hjelper ikke."
+            : "Ulven følger deg. Bytt side nå!";
         return this.warning - this.elapsed < 0.34
           ? "Hopp nå!"
           : this.id === 2 && !this.magic
@@ -187,13 +207,14 @@ export class RiverFight {
     return clamp(1 - (this.warning - this.elapsed) / 0.87);
   }
   private impact(hero: Hero) {
-    const hit = this.marks.some((m) => inMark(m, hero));
+    const hit = this.marks.some((m) => inMark(m, this.snare ? { ...hero, y: 0 } : hero));
     if (!hit) this.feedback = "Unna!";
     else if (this.shield) {
       this.shield = false;
       this.feedback = "Skjoldet tok treffet";
     } else if (this.magic) {
-      this.trial = new RiverTrial(this.question++);
+      const index = this.question++;
+      this.trial = new RiverTrial(guardLines[index % guardLines.length]!);
       this.enter("trial");
       return;
     } else {
@@ -219,11 +240,15 @@ export class RiverFight {
         if (this.elapsed >= 2.9) this.warn(hero);
         break;
       case "warn":
+        if (this.hunt && this.id === 3 && this.elapsed < this.warning * 0.44) {
+          this.marks[0]!.x = hero.x;
+          this.marks[0]!.d = -hero.z;
+        }
         if (this.elapsed >= this.warning) this.impact(hero);
         break;
       case "open":
         if (glim) this.enter("cast");
-        else if (this.elapsed >= 3.25) {
+        else if (this.elapsed >= (this.hunt ? 2.35 - this.id * 0.16 : 3.25)) {
           this.wave++;
           this.warn(hero);
         }

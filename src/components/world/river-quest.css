@@ -1,0 +1,175 @@
+.river-task,
+.other-tasks {
+  position: absolute;
+  top: calc(max(14px, env(safe-area-inset-top)) + 73px);
+  left: 2%;
+  background: linear-gradient(120deg, #0a283eef, #08142ee8);
+  box-shadow: 0 5px 18px #071b3738;
+  border: 1px solid #88cbc785;
+  border-radius: 14px;
+  padding: 10px 38px 10px 17px;
+  text-align: left;
+  line-height: 1.35;
+  color: #e7fffb;
+  max-width: min(320px, 76vw);
+  font-size: 14px;
+}
+.river-task svg {
+  position: absolute;
+  right: 10px;
+  top: calc(50% - 9px);
+}
+.river-task b,
+.river-book strong {
+  display: block;
+}
+.river-task small,
+.river-book small {
+  display: block;
+  font-weight: 750;
+  letter-spacing: 0.055em;
+  color: #8debe7;
+  font-size: 11px;
+}
+.other-tasks {
+  top: calc(max(14px, env(safe-area-inset-top)) + 148px);
+  padding: 7px 16px;
+  font-size: 13px;
+}
+.river-task.lit,
+.river-book .river-require button {
+  color: #fff1c0;
+  border-color: #f7c771;
+  background: linear-gradient(115deg, #113949, #20354c);
+}
+.river-task:hover,
+.river-book button:enabled:hover {
+  background: #24516a;
+}
+.river-book {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  overflow: auto;
+  display: flex;
+  padding: 16px;
+  background: #0209157a;
+  overscroll-behavior: contain;
+}
+.river-book section {
+  position: relative;
+  margin: auto;
+  background: linear-gradient(140deg, #133c50fa, #101931fa 70%);
+  box-shadow:
+    0 16px 60px #02101b88,
+    inset 0 0 0 4px #00152788;
+  border: 1px solid #80cec9ab;
+  border-radius: 24px;
+  padding: clamp(20px, 3vw, 32px);
+  width: min(100%, 456px);
+  color: white;
+}
+.river-book h2 {
+  font: bold clamp(23px, 3vw, 31px) Georgia;
+  color: #ffeab6;
+  margin: 10px 0;
+}
+.river-book p {
+  font-size: 14px;
+  line-height: 1.4;
+  margin: 8px 0 14px;
+  color: #c1e8ef;
+}
+.river-book button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+  background: #08132d88;
+  border: 1px solid #98dbdc50;
+  border-radius: 14px;
+  padding: 12px 15px;
+  width: 100%;
+  margin-top: 7px;
+  color: #ffeab6;
+  font-weight: 700;
+  text-align: left;
+}
+.river-book button span {
+  flex: 1;
+}
+.river-book button:disabled {
+  opacity: 0.55;
+}
+.river-book .book-close {
+  position: absolute;
+  right: 12px;
+  top: 5px;
+  width: auto;
+  border: none;
+  background: transparent;
+  padding: 10px;
+}
+.river-book .river-require {
+  padding: 14px 0;
+  border-block: 1px solid #95deda69;
+  color: #ffdb8d;
+}
+.dragon-health span {
+  color: #ff8198;
+  letter-spacing: 3px;
+}
+.dragon-health b {
+  color: #ffdc8a;
+}
+.vargoth-time {
+  display: block;
+  height: 4px;
+  margin-top: 6px;
+  background: #ffb554;
+  border-radius: 6px;
+  transform-origin: left;
+}
+.river-resolve.dawn {
+  align-items: end;
+  padding-bottom: 5vh;
+  background: linear-gradient(#09183000 20%, #0920328c);
+}
+@media (max-width: 680px) {
+  .river-task {
+    font-size: 12px;
+    top: calc(max(14px, env(safe-area-inset-top)) + 65px);
+  }
+  .other-tasks {
+    top: calc(max(14px, env(safe-area-inset-top)) + 131px);
+  }
+  .dragon-health {
+    font-size: 15px;
+    gap: 7px;
+  }
+  .river-hud .guard-hint {
+    max-width: 80%;
+    height: fit-content;
+  }
+}
+@media (max-width: 730px) and (min-height: 511px) {
+  .river-hud .river-hint {
+    top: auto;
+    bottom: 17%;
+    max-width: 78%;
+  }
+  .river-hud .guard-hint {
+    bottom: auto;
+    top: calc(62px + max(14px, env(safe-area-inset-top)));
+  }
+}
+@media (max-height: 510px) {
+  .river-task {
+    font-size: 12px;
+    padding-block: 6px;
+    max-width: 240px;
+  }
+  .other-tasks {
+    top: calc(max(14px, env(safe-area-inset-top)) + 140px);
+  }
+}

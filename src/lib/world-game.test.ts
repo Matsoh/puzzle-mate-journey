@@ -42,6 +42,17 @@ describe("everything is reachable from the world", () => {
     expect([...new Set(Object.values(ROUTES))].filter((r) => !seen.has(r))).toEqual(closed);
   });
 
+  it("keeps the village portal to Kongeveien shut until the Vargoth victory", () => {
+    const adventure = { v: 1 as const, world: 2, coins: 1600, riverDock: true, riverBank: 6, cleared: {} };
+    const visiting = input({}, { adventure });
+    expect(actionOf("place:river", visiting)).toEqual({ type: "place", place: "forest", river: 0 });
+    expect(actionOf("place:crown", visiting)).toEqual({ type: "none" });
+    const next = { ...adventure, world: 3 };
+    expect(actionOf("place:crown", input({}, { adventure: next }))).toEqual({ type: "none" });
+    const won = input({}, { adventure: { ...next, cleared: { "w2:boss": 1 } } });
+    expect(actionOf("place:crown", won)).toEqual({ type: "place", place: "forest", river: 6 });
+  });
+
   it("ignores ids the world did not hand out", () => {
     const i = input();
     for (const id of ["go:admin", "go:", "enc:nope", "shadow:9", "shadow:x", "quest:other", "friend:someone", "friend:", "javascript:alert(1)", ""]) {
