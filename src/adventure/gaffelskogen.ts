@@ -206,13 +206,16 @@ export const LIGHTS: { x: number; z: number; up: number }[] = [{ x: 27, z: -44.5
 export const LANTERN = { x: 22.5, z: -41.5, seconds: 24 };
 
 /**
- * Alf (se alf.ts): hvor han bor, hvor han kan bygge (x, z, område) og hvilke punkter på stien som er midten av hvert
- * område. Stedene er flate, tørre og ligger unna stien, monstrene og skattene – en test passer på det.
+ * Alf (se alf.ts): hvor han bor, hvor han kan bygge og hvor bærbuskene hans står (x, z, område), og hvilke punkter på stien
+ * som er midten av hvert område. Stedene er flate, tørre og ligger unna stien, monstrene og skattene, og beina hans finner
+ * veien dit – en test passer på det.
  */
 export const ALF_PLACES = {
   home: [-24, 32] as const,
   hubs: [2, 7, 14, 18] as const,
   sites: [[-16, 44, 0], [-25, 11, 0], [-14, 12, 0], [18, -5, 1], [-29, -27, 1], [33, -15, 1], [-4, -37, 2], [12, -34, 2], [-22, -53, 2], [-24, -69, 3], [20, -61, 3]] as const,
+  /** Bærbuskene han finner maten sin på: tre i lysningen, to i hvert av de andre områdene. */
+  bushes: [[-6, 20, 0], [5, 39, 0], [22, 19, 0], [-3, -26, 1], [16, -22, 1], [4, -35, 2], [28, -53, 2], [-12, -59, 3], [14, -72, 3]] as const,
 };
 /** Veien han går mellom to områder: langs stien, fra midten av det ene til midten av det andre. */
 export function alfRoad(from: number, to: number): number[] {

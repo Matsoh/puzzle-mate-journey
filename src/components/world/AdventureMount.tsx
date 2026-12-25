@@ -388,8 +388,8 @@ function AlfCard({ alf, game }: { alf: AlfView; game: Adventure }) {
         <h2>Alf</h2>
         <p className="alf-card__now">Dag {alf.day} · {alf.stage ? `${alf.stage}. forvandling` : "nyfødt"} · {MOOD[alf.mood]} · han {alf.doing}</p>
         <div className="alf-card__grid">
-          <p><b>{alf.berries}</b><span>stjernebær</span><small>Du gir ham bær ved å vinne i sjakk</small></p>
-          <p><b>{alf.growth}/{alf.need}</b><span>til neste forvandling</span><small>{alf.stage ? `Tydeligst nå: ${alf.body}` : "Kroppen formes av det han gjør"}</small></p>
+          <p><b>{alf.berries}</b><span>bær i sekken</span><small>Han finner dem selv på buskene i skogen</small></p>
+          <p><b>{alf.growth}/{alf.need}</b><span>stjernestøv til neste forvandling</span><small>Du gir ham stjernestøv ved å vinne i sjakk</small></p>
           <p><b>{alf.pieces}/{alf.cap}</b><span>biter i byggverket</span><small>{alf.works > 1 ? `${alf.works} byggverk står i skogen` : "Hans første byggverk"}</small></p>
           <p><b>{alf.net.cells}</b><span>nerveceller</span><small>{alf.net.own} har han grodd selv · {alf.net.links} koblinger</small></p>
         </div>

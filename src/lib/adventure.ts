@@ -153,7 +153,7 @@ const isFind = (id: string): boolean => {
   return m[2] === "bell" ? /^\d+$/.test(m[3]!) && String(Number(m[3])) === m[3] && Number(m[3]) < t.bells : t.gold.includes(m[3]!);
 };
 
-type Holder = { coins: number; adventure?: AdventureState | undefined; /** Mynter vunnet ved brettet i alt – maten til Alf (src/adventure/alf.ts). */ alfFood?: number | undefined };
+type Holder = { coins: number; adventure?: AdventureState | undefined; /** Mynter vunnet ved brettet i alt – stjernestøvet til Alf (src/adventure/alf.ts; navnet er fra da det var maten hans). */ alfFood?: number | undefined };
 
 /** The stored adventure, or a fresh one when nothing sensible is stored. */
 export function adventureOf(p: { adventure?: AdventureState | undefined }): AdventureState {

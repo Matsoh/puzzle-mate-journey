@@ -9,8 +9,9 @@
 // Ingen har bestemt hva han skal ville, kunne eller bygge. Ingen språkmodell, og ingen trening utenfra.
 //
 // Ren logikk uten 3D: samme frø og samme verden gir samme liv (testet i alf.test.ts).
-// Sjakken er maten: hver mynt vunnet ved brettet blir til stjernebær (se `withChessCoins`). Uten bær sover han
-// mer og bygger mindre – men han sulter aldri i hjel, og ingenting han har laget går tapt.
+// Maten finner han selv: bær på busker i skogen, som vokser ut igjen. Sjakken gir ham vekst: hver mynt vunnet ved brettet
+// blir til stjernestøv (se `withChessCoins`), og nok stjernestøv gir en forvandling. Om han er sulten eller mett, har altså
+// ingenting med spilleren å gjøre – og han sulter aldri i hjel.
 
 import type { Ground } from "./ground";
 
@@ -19,7 +20,9 @@ export const TICK_SECONDS = 1.5;
 export const AWAY_SECONDS = 120;
 export const AWAY_CAP = 600;
 export const COINS_PER_BERRY = 20;
-const BERRY_CAP = 40, DIARY = 24, WORKS = 4, TAU = Math.PI * 2;
+const DIARY = 24, WORKS = 4, TAU = Math.PI * 2;
+/** Så mange bær får plass i sekken hans, så mange modne bær kan en busk ha, og så mye vokser det ut igjen på ett steg. */
+export const POUCH = 5, RIPE = 3, REGROW = 1 / 110;
 
 /** Holdningen skogen tegner ham i. Han velger ikke mellom disse – den følger av hvilken muskel han bruker. */
 export type Act = "rest" | "eat" | "roam" | "gather" | "build" | "sing" | "greet";
@@ -49,7 +52,7 @@ const POSE: readonly Act[] = ["rest", "roam", "roam", "roam", "gather", "build",
 const DOES = ["hviler", "snur seg mot venstre", "snur seg mot høyre", "går dit han ser", "tar", "setter ned", "spiser", "lager lyd", "vinker"] as const;
 /**
  * Sansene, alle som ja eller nei: [navn i hjernebildet, setningen når den er sann, hva han vil når han vil slå den på, og av].
- * De siste (fra `TR`) er det som nettopp skjedde – de varer bare ett øyeblikk.
+ * De fra `TR` til `TE` er det som nettopp skjedde – de varer bare ett øyeblikk. De to siste kom til sammen med bærbuskene.
  */
 const FEEL: readonly (readonly [string, string, string, string])[] = [
   ["sulten", "han er sulten", "", "bli mett"],
@@ -57,8 +60,8 @@ const FEEL: readonly (readonly [string, string, string, string])[] = [
   ["trøtt", "han er trøtt", "", "sove ut"],
   ["sliten", "han er sliten", "", "hente seg inn"],
   ["opplagt", "han er opplagt", "bli opplagt", ""],
-  ["har bær", "han har bær", "få bær", "spise opp bærene"],
-  ["har mange bær", "han har mange bær", "få mange bær", ""],
+  ["har bær", "han har bær i sekken", "plukke bær", "spise opp bærene"],
+  ["har mange bær", "han har mange bær i sekken", "fylle sekken med bær", ""],
   ["glad", "han er glad", "bli glad", ""],
   ["bærer noe", "han bærer noe", "få tak i noe å bære", "legge fra seg det han bærer"],
   ["bærer stein", "han bærer en stein", "finne en stein", ""],
@@ -98,15 +101,17 @@ const FEEL: readonly (readonly [string, string, string, string])[] = [
   ["hvilte ut", "han blir uthvilt", "hvile seg helt ut", ""],
   ["spant puppe", "han spinner seg inn i en puppe", "", ""],
   ["lang vei", "veien blir lang", "", ""],
+  ["ser mot bær", "han ser mot en busk med bær", "se mot en busk med bær", ""],
+  ["ved bærbusk", "han er ved en busk med bær", "komme til en busk med bær", "gå fra bærbusken"],
 ];
 export const SENSES: readonly string[] = FEEL.map((f) => f[0]);
 const NF = FEEL.length, NE = NF * 2;
 /** Plassen til sansene koden trenger å kjenne ved navn. */
-const F = { hungry: 0, starving: 1, sleepy: 2, weak: 3, fresh: 4, berries: 5, plenty: 6, glad: 7, carry: 8, kind: 9, home: 14, hub: 15, site: 16, work: 17, big: 18, done: 19, away: 20, deep: 21, deepest: 22, hero: 23, look: 24, night: 32, several: 33, grew: 34, record: 35, finished: 36, sound: 37, better: 38, ate: 39, greeted: 40, hailed: 41, lost: 42, rested: 43, cocoon: 44, far: 45 } as const;
-/** Fra og med denne er sansene «det skjedde nettopp». */
-const TR = F.grew;
-/** Det han ikke kan ha forårsaket selv: at det ble natt, og at helten hilste. Han sanser det, men det blir aldri noe han tror han gjorde. */
-const PASSIVE: ReadonlySet<number> = new Set([F.night, F.hailed]);
+const F = { hungry: 0, starving: 1, sleepy: 2, weak: 3, fresh: 4, berries: 5, plenty: 6, glad: 7, carry: 8, kind: 9, home: 14, hub: 15, site: 16, work: 17, big: 18, done: 19, away: 20, deep: 21, deepest: 22, hero: 23, look: 24, night: 32, several: 33, grew: 34, record: 35, finished: 36, sound: 37, better: 38, ate: 39, greeted: 40, hailed: 41, lost: 42, rested: 43, cocoon: 44, far: 45, berryLook: 46, berryAt: 47 } as const;
+/** Fra og med `TR` til (ikke med) `TE` er sansene «det skjedde nettopp». Resten er slik det er nå – bare dem kan en regel bygge på. */
+const TR = F.grew, TE = F.berryLook, tr = (f: number) => f >= TR && f < TE, STEADY: readonly number[] = FEEL.map((_, f) => f).filter((f) => !tr(f));
+/** Det han ikke kan ha forårsaket selv: at det ble natt, at helten hilste, og at han spant seg inn (det kommer av stjernestøvet). Han sanser det, men det blir aldri noe han tror han gjorde. */
+const PASSIVE: ReadonlySet<number> = new Set([F.night, F.hailed, F.cocoon]);
 /** Det kroppen ikke vil: bli sulten, trøtt, sliten, mindre opplagt, mindre glad, miste det han bærer – og gå langt når han ikke må. Det setter han seg aldri som mål, og han går utenom det når han kan. */
 const BAD: ReadonlySet<number> = new Set([F.hungry * 2 + 1, F.starving * 2 + 1, F.sleepy * 2 + 1, F.weak * 2 + 1, F.fresh * 2, F.glad * 2, F.lost * 2 + 1, F.far * 2 + 1]);
 /** Det av dette som følger av noe han selv gjør (resten kommer bare med tiden): det går han utenom når han tenker seg fram. */
@@ -117,9 +122,12 @@ export const MAX_CELLS = 384, MAX_SKILLS = 32, MAX_LINKS = MAX_CELLS * NF;
 const PATIENCE = 30, TRACES = 24, MEMORIES = 24;
 
 export type AlfState = {
-  v: 3; seed: number; tick: number; at: number;
+  v: 4; seed: number; tick: number; at: number;
   energy: number; hunger: number; sleep: number; joy: number;
+  /** Bær i sekken (han plukker dem selv), stjernestøv han har fått i alt fra sjakken (`taken`) og hvor mye av det som er spart opp til neste forvandling (`growth`). */
   berries: number; taken: number; growth: number; stage: number; cocoon: number;
+  /** Hvor mange modne bær hver busk i skogen har akkurat nå (med desimaler mens det vokser). */
+  bush: number[];
   gene: Record<Gene, number>; hue: number; life: Record<Tally, number>;
   /** Lynnet han ble født med: hvor godt han i seg selv liker hver ting som kan skje (to tall per sans: at den slår på, at den slår av). Derfor lever to Alfer aldri likt. */
   temper: number[];
@@ -140,8 +148,8 @@ export type AlfState = {
   cells: string[];
   /** Ferdighetene han har satt sammen selv: rekker av muskler og andre ferdigheter. */
   skills: { id: number; seq: number[]; used: number; born: number }[];
-  /** Målet han har satt seg nå: hva som skal skje, når han begynte, hvor mange ting han har prøvd, og hva han gjorde. */
-  aim: { e: number; t: number; n: number; did: string } | null;
+  /** Målet han har satt seg nå: hva som skal skje, når han begynte, hvor mange ting han har prøvd, hva han gjorde, og i hvilke situasjoner (så han merker når han går i ring). */
+  aim: { e: number; t: number; n: number; did: string; seen: string[] } | null;
   /** For hvert mål: hvor mange ganger han har prøvd og klart det, og hvor ofte det lykkes i det siste (gf) og over lengre tid (gs), i prosent. */
   gt: number[]; gw: number[]; gf: number[]; gs: number[];
   /** Hvor mange ganger han har prøvd hver muskel i hver slags situasjon, rekkene som lyktes, steder han husker, og ideen han fikk sist han sov. */
@@ -160,6 +168,8 @@ export type AlfWorld = {
   home: readonly [number, number];
   hubs: readonly (readonly [number, number])[];
   sites: readonly (readonly [number, number, number])[];
+  /** Bærbuskene: x, z og hvilket område de står i. */
+  bushes: readonly (readonly [number, number, number])[];
   /** Veien mellom to områder, som x,z,x,z … */
   road: (from: number, to: number) => number[];
   walkable: (x: number, z: number) => boolean;
@@ -169,7 +179,7 @@ export type AlfWorld = {
   night: boolean;
 };
 export type AlfEvent =
-  | { type: "berries"; n: number } | { type: "eat" } | { type: "piece"; work: number; kind: Kind } | { type: "work"; pieces: number; height: number }
+  | { type: "berries"; n: number } | { type: "eat" } | { type: "pick"; bush: number } | { type: "piece"; work: number; kind: Kind } | { type: "work"; pieces: number; height: number }
   | { type: "sing"; notes: number[]; kept: boolean } | { type: "cocoon" } | { type: "stage"; gene: Gene } | { type: "greet" } | { type: "dream"; act: Act; good: boolean } | { type: "brain"; grew: number; pruned: number; cells: number }
   | { type: "found"; cells: number } | { type: "aim"; won: boolean } | { type: "skill"; steps: number } | { type: "idea" };
 /** For forsøk: `learn: false` gir en Alf som aldri gror celler, `dream: false` en som aldri setter sammen ferdigheter eller får ideer, `plan: false` en som har mål, men ikke tenker seg fram. */
@@ -213,7 +223,7 @@ function mind(rnd: () => number): Mind {
 export function newAlf(seed: number, world: Pick<AlfWorld, "food" | "home">, now: number): AlfState {
   const first = { seed: seed | 0 }, rnd = dice(first), brain = mind(rnd);
   const s: AlfState = {
-    v: 3, seed: first.seed, tick: 0, at: now, energy: 70, hunger: 30, sleep: 10, joy: 0.5, berries: 0, taken: Math.floor(world.food / COINS_PER_BERRY) - 6, growth: 0, stage: 0, cocoon: 0,
+    v: 4, seed: first.seed, tick: 0, at: now, energy: 70, hunger: 30, sleep: 10, joy: 0.5, berries: 3, taken: Math.floor(world.food / COINS_PER_BERRY), growth: 0, stage: 0, cocoon: 0, bush: [],
     gene: { legs: 0.2, arms: 0.2, crest: 0.2, eyes: 0.2, round: 0.2, glow: 0.1, tail: 0.2, horn: 0.1 }, hue: 0, life: { walk: 0, build: 0, sing: 0, friend: 0, rest: 0, night: 0, eat: 0, far: 0 },
     x: world.home[0], z: world.home[1], area: 0, goal: null, route: [], doing: "rest", left: 0, carry: -1, ...brain,
     style: [], base: [], best: 0, works: [], song: [0, 2, 4], diary: [], bond: 0,
@@ -271,9 +281,12 @@ const siteAt = (s: AlfState, w: AlfWorld) => { let best = -1, near = 3; w.sites.
  * byggeplass han kan nå, er i bruk. Da kan han bygge nytt der, og det gamle synker tilbake i skogbunnen.
  */
 const firm = (s: AlfState, w: AlfWorld, k: Work) => k.done && !(s.works.find((o) => o.done) === k && (s.works.length >= WORKS || !w.sites.some((p, i) => p[2] < w.areas && !s.works.some((o) => o.site === i))));
-/** Det han kan snu seg mot der han står, rundt i ring: hjem, funnstedet, byggeplassene her, innover, tilbake, helten, ut i det blå. */
+/** Hvor mange modne bær busken har (en busk han ikke har hørt om før, er full). Og busken med bær han står ved, eller -1. */
+const ripe = (s: AlfState, i: number) => s.bush[i] ?? RIPE;
+const bushAt = (s: AlfState, w: AlfWorld) => { let best = -1, near = 2.6; w.bushes.forEach((p, i) => { const d = Math.hypot(p[0] - s.x, p[1] - s.z); if (d < near && ripe(s, i) >= 1) { near = d; best = i; } }); return best; };
+/** Det han kan snu seg mot der han står, rundt i ring: hjem, funnstedet, byggeplassene her, buskene her som har bær, innover, tilbake, helten, ut i det blå. */
 function ring(s: AlfState, w: AlfWorld): number[] {
-  const r = [0, 1]; w.sites.forEach((p, i) => { if (p[2] === s.area) r.push(10 + i); });
+  const r = [0, 1]; w.sites.forEach((p, i) => { if (p[2] === s.area) r.push(10 + i); }); w.bushes.forEach((p, i) => { if (p[2] === s.area && ripe(s, i) >= 1) r.push(30 + i); });
   if (s.area + 1 < w.areas) r.push(2); if (s.area > 0) r.push(3); if (heroNear(s, w)) r.push(4); r.push(5); return r;
 }
 /** Alt han sanser akkurat nå, som ja (1) eller nei (0) for hver sans i `SENSES`. Ser han mot noe som ikke lenger er der, glipper blikket ut i det blå. */
@@ -281,20 +294,22 @@ export function feel(s: AlfState, w: AlfWorld): Uint8Array {
   if (!ring(s, w).includes(s.look)) s.look = 5;
   const x = new Uint8Array(NF), hub = w.hubs[s.area] ?? w.hubs[0]!, here = siteAt(s, w), built = (k: Work) => k.kinds.length > 0, work = here < 0 ? undefined : s.works.find((k) => k.site === here && built(k));
   const set = (f: number, on: boolean | undefined) => { if (on) x[f] = 1; };
-  set(F.hungry, s.hunger >= 50); set(F.starving, s.hunger >= 80); set(F.sleepy, s.sleep >= 50); set(F.weak, s.energy <= 30); set(F.fresh, s.energy >= 70); set(F.berries, s.berries >= 1); set(F.plenty, s.berries >= 5); set(F.glad, s.joy >= 0.45);
+  set(F.hungry, s.hunger >= 50); set(F.starving, s.hunger >= 80); set(F.sleepy, s.sleep >= 50); set(F.weak, s.energy <= 30); set(F.fresh, s.energy >= 70); set(F.berries, s.berries >= 1); set(F.plenty, s.berries >= 3); set(F.glad, s.joy >= 0.45);
   if (s.carry >= 0) { x[F.carry] = 1; x[F.kind + s.carry] = 1; }
   set(F.home, Math.hypot(w.home[0] - s.x, w.home[1] - s.z) < 4); set(F.hub, Math.hypot(hub[0] - s.x, hub[1] - s.z) < 3); set(F.site, here >= 0); set(F.work, !!work); set(F.big, !!work && work.kinds.length >= 10); set(F.done, !!work && firm(s, w, work));
   set(F.away, s.area >= 1); set(F.deep, s.area >= 2); set(F.deepest, s.area >= 3); set(F.hero, heroNear(s, w));
-  const L = s.look; x[F.look + (L >= 10 ? 2 : L === 0 ? 0 : L === 1 ? 1 : L === 2 ? 4 : L === 3 ? 5 : L === 4 ? 6 : 7)] = 1;
-  if (L >= 10 && s.works.some((k) => k.site === L - 10 && built(k))) x[F.look + 3] = 1;
+  const L = s.look; set(F.berryAt, bushAt(s, w) >= 0);
+  if (L >= 30) x[F.berryLook] = 1;
+  else { x[F.look + (L >= 10 ? 2 : L === 0 ? 0 : L === 1 ? 1 : L === 2 ? 4 : L === 3 ? 5 : L === 4 ? 6 : 7)] = 1; if (L >= 10 && s.works.some((k) => k.site === L - 10 && built(k))) x[F.look + 3] = 1; }
   set(F.night, w.night); set(F.several, s.works.filter(built).length >= 2);
-  for (let f = TR; f < NF; f++) if ((s.just >> (f - TR)) & 1) x[f] = 1;
+  for (let f = TR; f < TE; f++) if ((s.just >> (f - TR)) & 1) x[f] = 1;
   return x;
 }
-/** Hva han ser mot, som et tall fra 0 til 7 (rekkefølgen sansene «ser mot …» står i). */
-const gaze = (x: Uint8Array) => { for (let i = 0; i < 8; i++) if (x[F.look + i]) return i; return 7; };
+/** Hva han ser mot, som et tall: 0–7 i rekkefølgen sansene «ser mot …» står i, og 9 for en busk med bær (8 er «spiller ingen rolle»). `lookOf` gir sansen tilbake. */
+const gaze = (x: Uint8Array) => { if (x[F.berryLook]) return 9; for (let i = 0; i < 8; i++) if (x[F.look + i]) return i; return 7; };
+const lookOf = (g: number) => (g === 9 ? F.berryLook : F.look + g);
 /** Hva slags situasjon han er i, grovt (64 slag): hvor han er, om han bærer noe, og hva han ser mot. Brukes bare til å prøve seg jevnt fram. */
-const situation = (x: Uint8Array) => ((x[F.home] ? 0 : x[F.hub] ? 1 : x[F.site] ? 2 : 3) * 2 + x[F.carry]!) * 8 + gaze(x);
+const situation = (x: Uint8Array) => ((x[F.home] ? 0 : x[F.hub] ? 1 : x[F.site] ? 2 : 3) * 2 + x[F.carry]!) * 8 + (gaze(x) === 9 ? 3 : gaze(x));
 
 // ─── Ferdigheter: rekker av muskler han har satt sammen selv ────────────────────────────────────────────────
 type Skills = Pick<AlfState, "skills">;
@@ -305,7 +320,7 @@ function unfold(s: Skills, seq: readonly number[], depth = 0): number[] {
 /**
  * Tre av musklene er rettet: å snu seg og å gå gjør forskjellige ting etter hva han ser mot. Det samme gjelder en ferdighet
  * som begynner med en av dem. Hjernen holder derfor slike handlinger fra hverandre per blikkretning – «gå mot et funnsted»
- * er noe annet enn «gå innover i skogen». Gir blikkretningen (0–7), eller 8 når den ikke spiller noen rolle.
+ * er noe annet enn «gå innover i skogen». Gir blikkretningen (se `gaze`), eller 8 når den ikke spiller noen rolle.
  */
 const aimed = (s: Skills, a: number, x: Uint8Array) => { const first = a < NM ? a : unfold(s, [a])[0]; return first === M.left || first === M.right || first === M.go ? gaze(x) : 8; };
 
@@ -321,15 +336,17 @@ const aimed = (s: Skills, a: number, x: Uint8Array) => { const first = a < NM ? 
 const C = { act: 0, gaze: 1, sense: 2, up: 3, k: 4, n: 6, yes: 8, miss: 9, on: 10, rule: 10 + NF, held: 10 + NF + PACKED, off: 14 + NF + PACKED } as const, CELL = C.off + NF;
 const two = (c: string, i: number) => num64(c, i) * 64 + num64(c, i + 1);
 const cellA = (c: string) => num64(c, C.act), cellG = (c: string) => num64(c, C.gaze), cellE = (c: string) => num64(c, C.sense) * 2 + num64(c, C.up), cellK = (c: string) => two(c, C.k), cellN = (c: string) => two(c, C.n);
-const keyOf = (a: number, g: number) => a * 9 + g, cellKey = (c: string) => keyOf(cellA(c), cellG(c));
+const keyOf = (a: number, g: number) => a * 16 + g, cellKey = (c: string) => keyOf(cellA(c), cellG(c));
 /** Regelen cellen har kommet fram til: sansene som må være på (1) eller av (0) for at det skal skje. En rettet celle krever dessuten blikket sitt. */
 function ruleOf(c: string): [number, number][] {
-  const yes = num64(c, C.yes), g = cellG(c), out: [number, number][] = g < 8 ? [[F.look + g, 1]] : [];
-  for (let f = 0; f < TR; f++) if ((num64(c, C.rule + ((f / 6) | 0)) >> f % 6) & 1) out.push([f, num64(c, C.on + f) * 2 >= yes ? 1 : 0]);
+  const yes = num64(c, C.yes), g = cellG(c), out: [number, number][] = g === 8 ? [] : [[lookOf(g), 1]];
+  for (const f of STEADY) if ((num64(c, C.rule + ((f / 6) | 0)) >> f % 6) & 1) out.push([f, num64(c, C.on + f) * 2 >= yes ? 1 : 0]);
   return out;
 }
 /** Hvor ofte det har skjedd når regelen var oppfylt – og om cellen er en som nesten aldri slår til selv da (etter minst `n` slike forsøk). */
 const trust = (c: string) => (two(c, C.held) + 1) / (two(c, C.held + 2) + 2), idle = (c: string, n: number, below: number) => two(c, C.held + 2) >= n && trust(c) < below;
+/** Hva en celle er verdt: hvor sikkert den slår til, og hvor mye den har å vise til. */
+const NEWEST = 48, worth = (c: string) => trust(c) * Math.log2(2 + two(c, C.held));
 const fits = (c: string, x: Uint8Array) => ruleOf(c).every(([f, v]) => x[f] === v);
 /** En ny erfaring: han gjorde det mens han sanset `x`, og det cellen venter på skjedde – eller skjedde ikke. Gamle erfaringer blekner. */
 function touch(c: string, x: Uint8Array, hit: boolean): string {
@@ -338,18 +355,18 @@ function touch(c: string, x: Uint8Array, hit: boolean): string {
   /** Hva sansen har vært de gangene det skjedde: på (1), av (0) eller begge deler (-1). Ett unntak blant ti velter ikke en regel. */
   const must = (f: number) => { const on = v[C.on + f]!, yes = v[C.yes]!, some = yes >= 10 ? yes / 10 : 0; return on >= yes - some ? 1 : on <= some ? 0 : -1; };
   let k = v[C.k]! * 64 + v[C.k + 1]!, n = v[C.n]! * 64 + v[C.n + 1]! + 1, kr = v[C.held]! * 64 + v[C.held + 1]!, nr = v[C.held + 2]! * 64 + v[C.held + 3]!, held = true;
-  for (let f = 0; f < TR; f++) if (inRule(f) && x[f] !== must(f)) held = false;
+  for (const f of STEADY) if (inRule(f) && x[f] !== must(f)) held = false;
   const count = (side: number, base: number) => {
     if (v[side]! >= 63) { const half = v[side]! >> 1; for (let f = 0; f < NF; f++) { const o = v[base + f]!; v[base + f] = o === v[side] ? half : o === 0 ? 0 : clamp(o >> 1, 1, half - 1); } v[side] = half; }
     v[side] = v[side]! + 1; for (let f = 0; f < NF; f++) if (x[f]) v[base + f] = v[base + f]! + 1;
   };
   if (hit) {
     k++; count(C.yes, C.on); if (held) { kr++; nr++; }
-    for (let f = 0; f < TR; f++) if (inRule(f) && must(f) < 0) flip(f);
+    for (const f of STEADY) if (inRule(f) && must(f) < 0) flip(f);
   } else if (held) {
     // Bare bommene regelen ikke forklarer, er verdt å huske. Regelen vokser først når de peker tydelig én vei – helst mot noe som må være på.
     count(C.miss, C.off); let pick = -1, most = 0; const seen = v[C.miss]!;
-    for (let f = 0; f < TR; f++) { const want = must(f); if (f === own || inRule(f) || want < 0) continue; const miss = (want ? seen - v[C.off + f]! : v[C.off + f]!) + want * 0.5; if (miss > most) { most = miss; pick = f; } }
+    for (const f of STEADY) { const want = must(f); if (f === own || inRule(f) || want < 0) continue; const miss = (want ? seen - v[C.off + f]! : v[C.off + f]!) + want * 0.5; if (miss > most) { most = miss; pick = f; } }
     if (pick >= 0 && ((seen >= 6 && most * 10 >= seen * 7) || (seen >= 14 && most * 20 >= seen * 9))) { flip(pick); nr = kr; v[C.miss] = 0; for (let f = 0; f < NF; f++) v[C.off + f] = 0; } else nr++;
   }
   if (n > 4000) { n >>= 1; k >>= 1; } if (nr > 4000) { nr >>= 1; kr >>= 1; }
@@ -364,7 +381,7 @@ export function ruleFor(s: AlfState, action: number, event: number, x: Uint8Arra
 /** Alt han har lært, celle for celle – for tester og forsøk: handlingen, blikkretningen (8 = uten betydning), hva som skjer, hvor ofte, regelen og tilliten. */
 export const knows = (s: AlfState) => s.cells.map((c) => ({ action: cellA(c), gaze: cellG(c), event: cellE(c), seen: cellK(c), tried: cellN(c), trust: trust(c), rule: ruleOf(c) }));
 /** Kan dette skje nå? Noe som nettopp-skjer kan alltid skje; en sans kan bare slå på når den er av, og omvendt. */
-const open = (x: Uint8Array, e: number) => ((e >> 1) >= TR ? (e & 1) === 1 : x[e >> 1] !== (e & 1));
+const open = (x: Uint8Array, e: number) => (tr(e >> 1) ? (e & 1) === 1 : x[e >> 1] !== (e & 1));
 
 // ─── Tanken: fra noe han vil, ledd for ledd bakover til noe han kan gjøre nå ───────────────────────────────
 /** Det han kom fram til: hva han skal gjøre nå (`a`), hvor sikker han er, kjeden av ting som må skje (det han vil først), handlingen som til slutt gir det, og hvor mye som mangler før den kan brukes. */
@@ -372,11 +389,12 @@ export type Thought = { a: number; p: number; chain: number[]; last: number; mis
 /**
  * Tenker ut hvordan noe kan skje fra situasjonen `x`. For hver celle som har sett det skje: er regelen dens oppfylt, er det
  * bare å gjøre det. Mangler noe, tenker han ut hvordan det kan ordnes – med de samme cellene, ledd for ledd, det som krever
- * flest ledd først. Blant alle veiene velger han den han tror mest på. `harm` sier om en handling ser ut til å føre til noe
- * kroppen ikke vil akkurat nå.
+ * flest ledd først. Blant alle veiene velger han den han tror mest på – men aldri en der det som mangler, ordnes med ett grep
+ * som samtidig river ned det som alt er på plass (`keep`): ellers ble han stående og bytte det ene mot det andre, fram og tilbake.
+ * `harm` sier om en handling ser ut til å føre til noe kroppen ikke vil akkurat nå.
  */
 function thinker(s: AlfState, x: Uint8Array) {
-  const by = new Map<number, number[]>(), bad = new Map<number, number[]>(), memo = new Map<number, Thought | null>(), busy = new Uint8Array(NE);
+  const by = new Map<number, number[]>(), bad = new Map<number, number[]>(), memo = new Map<number | string, Thought | null>(), busy = new Uint8Array(NE);
   const size = new Map(s.skills.map((k) => [k.id, unfold(s, k.seq).length]));
   // Han snur seg nødig rett tilbake dit han nettopp så – ellers ble han stående og se fram og tilbake.
   const undo = s.last === M.left ? M.right : s.last === M.right ? M.left : -1;
@@ -384,23 +402,28 @@ function thinker(s: AlfState, x: Uint8Array) {
   s.cells.forEach((c, i) => { const e = cellE(c); push(by, e, i); if (RISK.has(e)) push(bad, cellKey(c), i); });
   /** Cellen som sier at handlingen fører til noe kroppen ikke vil, om det finnes en han stoler på – slik det vil være når `own` (regelen for det han vil) er oppfylt. */
   const risk = (key: number, own: [number, number][] = []) => (bad.get(key) ?? []).map((i) => s.cells[i]!).find((b) => cellK(b) >= 3 && trust(b) >= 0.5 && ruleOf(b).every(([f, v]) => (own.find(([g]) => g === f)?.[1] ?? x[f]) === v));
-  const want = (e: number, depth = 0): Thought | null => {
-    const known = memo.get(e); if (known !== undefined) return known;
+  /** Venter han seg at handlingen slår av noe av det som må stå på (eller på noe som må være av)? */
+  const breaks = (a: number, keep: [number, number][]) => { const key = keyOf(a, aimed(s, a, x)); return keep.some(([f, v]) => (by.get(f * 2 + 1 - v) ?? []).some((i) => { const b = s.cells[i]!; return cellKey(b) === key && cellK(b) >= 3 && trust(b) >= 0.5 && fits(b, x); })); };
+  const want = (e: number, depth = 0, keep: [number, number][] = []): Thought | null => {
+    const slot = keep.length ? `${e}|${keep.map(([f, v]) => f * 2 + v).sort((p, q) => p - q).join(",")}` : e, known = memo.get(slot); if (known !== undefined) return known;
     if (depth > 7 || busy[e]) return null;
     busy[e] = 1; let best: Thought | null = null;
     for (const ci of by.get(e) ?? []) {
       const c = s.cells[ci]!, a = cellA(c), steps = a < NM ? 1 : size.get(a); if (cellK(c) < 1 || !steps) continue;
-      const own = ruleOf(c), unmet = own.filter(([f, v]) => x[f] !== v); let p = trust(c) * 0.98 ** (steps - 1) * (a === undo && !unmet.length ? 0.4 : 1), first: Thought | null = null, can = true;
-      for (const [f, v] of unmet) { const sub = want(f * 2 + v, depth + 1); if (!sub) { can = false; break; } p *= sub.p * 0.9; if (!first || sub.chain.length > first.chain.length) first = sub; }
+      const own = ruleOf(c), unmet = own.filter(([f, v]) => x[f] !== v);
+      if (!unmet.length && keep.length && breaks(a, keep)) continue;
+      // Det som alt er på plass for denne cellen, skal det neste leddet ikke rive ned i samme slengen. (Å gå bort for å hente noe og komme tilbake er noe annet – det er flere ledd.)
+      const hold = unmet.length && own.length > unmet.length ? own.filter(([f, v]) => x[f] === v) : []; let p = trust(c) * 0.98 ** (steps - 1) * (a === undo && !unmet.length ? 0.4 : 1), first: Thought | null = null, can = true;
+      for (const [f, v] of unmet) { const sub = want(f * 2 + v, depth + 1, hold); if (!sub) { can = false; break; } p *= sub.p * 0.9; if (!first || sub.chain.length > first.chain.length) first = sub; }
       if (!can) continue;
       let cand: Thought = first ? { a: first.a, p, chain: [e, ...first.chain], last: a, miss: unmet.length } : { a, p, chain: [e], last: a, miss: 0 };
       // Kan han gjøre det nå, men venter seg at det samtidig fører til noe kroppen ikke vil (en lang vei, å miste det han bærer)?
       // Da ordner han først det som skal til for å slippe – og gjør det likevel bare når han ikke finner noen annen råd.
       const b = RISK.has(e) ? undefined : risk(cellKey(c), own);
-      if (b) { const out = first ? undefined : ruleOf(b).find(([f, v]) => !own.some(([g, u]) => g === f && u === v)), sub = out ? want(out[0] * 2 + (1 - out[1]), depth + 1) : null; cand = sub ? { a: sub.a, p: p * sub.p * 0.9, chain: [e, ...sub.chain], last: a, miss: 1 } : { ...cand, p: cand.p * 0.3 }; }
+      if (b) { const out = first ? undefined : ruleOf(b).find(([f, v]) => !own.some(([g, u]) => g === f && u === v)), sub = out ? want(out[0] * 2 + (1 - out[1]), depth + 1, keep) : null; cand = sub ? { a: sub.a, p: p * sub.p * 0.9, chain: [e, ...sub.chain], last: a, miss: 1 } : { ...cand, p: cand.p * 0.3 }; }
       if (!best || cand.p > best.p) best = cand;
     }
-    busy[e] = 0; memo.set(e, best); return best;
+    busy[e] = 0; memo.set(slot, best); return best;
   };
   return { want, harm: (a: number) => !!risk(keyOf(a, aimed(s, a, x))) };
 }
@@ -414,9 +437,9 @@ const wish = (e: number) => FEEL[e >> 1]![e & 1 ? 2 : 3] || (e & 1 ? `få til at
 const GOES = ["går hjemover", "går mot et funnsted", "går mot en byggeplass", "går mot et byggverk", "går innover i skogen", "går tilbake dit han kom fra", "går mot helten", "går ut i det blå"];
 /** En handling sagt med ord: en muskel («tar»), en rettet muskel («går mot et funnsted») eller en ferdighet («tar, så setter ned»). */
 function say(s: Skills, a: number, g = 8): string {
-  if (a === M.go && g < 8) return GOES[g]!;
+  if (a === M.go && g !== 8) return g === 9 ? "går mot en bærbusk" : GOES[g]!;
   const m = a < NM ? [a] : unfold(s, [a]), words = m.slice(0, 6).map((i) => DOES[i]!).join(", så ") + (m.length > 6 ? " …" : "");
-  return g < 8 ? `${words} mens ${FEEL[F.look + g]![1]}` : words;
+  return g !== 8 ? `${words} mens ${FEEL[lookOf(g)]![1]}` : words;
 }
 /**
  * Han har gjort noe (brukt en muskel, eller en hel ferdighet): `x0` var det han sanset før, `x1` etter. Alt som ble
@@ -425,17 +448,17 @@ function say(s: Skills, a: number, g = 8): string {
  */
 function observe(s: AlfState, a: number, x0: Uint8Array, x1: Uint8Array, just: number, out: AlfEvent[], opt: AlfOpt): number[] {
   const ev: number[] = [], g = aimed(s, a, x0), key = keyOf(a, g);
-  for (let f = 0; f < NF; f++) { if (PASSIVE.has(f)) continue; if (f >= TR) { if ((just >> (f - TR)) & 1) ev.push(f * 2 + 1); } else if (x0[f] !== x1[f]) ev.push(f * 2 + x1[f]!); }
+  for (let f = 0; f < NF; f++) { if (PASSIVE.has(f)) continue; if (tr(f)) { if ((just >> (f - TR)) & 1) ev.push(f * 2 + 1); } else if (x0[f] !== x1[f]) ev.push(f * 2 + x1[f]!); }
   if (opt.learn === false) return ev;
   const waiting = new Set<number>();
   for (let i = 0; i < s.cells.length; i++) { const c = s.cells[i]!; if (cellKey(c) !== key) continue; const e = cellE(c); waiting.add(e); if (open(x0, e)) s.cells[i] = touch(c, x0, ev.includes(e)); }
   for (const e of ev) {
     if (waiting.has(e)) continue;
-    let at = s.cells.length;
-    // Er hodet fullt, må en celle som nesten aldri slår til, vike plassen.
-    if (at >= MAX_CELLS) { at = -1; let worst = 0.2; s.cells.forEach((c, i) => { if (idle(c, 20, worst)) { worst = trust(c); at = i; } }); if (at < 0) continue; }
+    // Er hodet fullt, må den cellen som er minst verdt, vike plassen: en som sjelden slår til og har lite å vise til.
+    // De nyeste rører han ikke – de har ikke rukket å vise hva de er verdt. Slik er det alltid rom for å lære noe nytt.
+    if (s.cells.length >= MAX_CELLS) { let at = 0, least = Infinity; for (let i = 0; i < s.cells.length - NEWEST; i++) { const v = worth(s.cells[i]!); if (v < least) { least = v; at = i; } } s.cells.splice(at, 1); }
     let c = chr(a) + chr(g) + chr(e >> 1) + chr(e & 1) + "0101" + "10"; for (let i = 0; i < NF; i++) c += x0[i] ? "1" : "0"; c += "0".repeat(PACKED) + "0101";
-    const fresh = !s.cells.some((q) => cellE(q) === e); s.cells[at] = c; s.found++; s.sprout++; s.joy = round2(Math.min(1, s.joy + 0.08)); out.push({ type: "found", cells: s.cells.length });
+    const fresh = !s.cells.some((q) => cellE(q) === e); s.cells.push(c); s.found++; s.sprout++; s.joy = round2(Math.min(1, s.joy + 0.08)); out.push({ type: "found", cells: s.cells.length });
     // Dagboka får det første han oppdager, og siden det som er helt nytt – men ikke mer enn én gang i blant.
     const last = [...s.diary].reverse().find((d) => d.text.startsWith("Alf oppdaget"));
     if (fresh && !BAD.has(e) && (s.found <= 6 || !last || s.tick - last.tick > 150)) note(s, `Alf oppdaget noe: når han ${say(s, a, a === M.go ? g : 8)}, hender det at ${happens(e)}.`);
@@ -475,7 +498,8 @@ function pickAim(s: AlfState, x: Uint8Array, want: (e: number) => Thought | null
     const body = urge(s, e); if (body < 0) continue;
     const way = want(e); if (!way || way.p < 0.03) continue;
     const tries = s.gt[e]!, fast = s.gf[e]! / 100, slow = s.gs[e]! / 100, moving = Math.max(0, Math.abs(fast - slow) - 0.2);
-    let v = 2 * moving + (tries < 3 ? 0.35 : 0) + (s.temper[e] ?? 0) + body + 0.2 * way.p + (s.idea === e ? 1 : 0);
+    // Også det kroppen og driftene ber om, slipper taket når han gang på gang ikke får det til.
+    let v = 2 * moving + (tries < 3 ? 0.35 : 0) + (s.temper[e] ?? 0) + body * (tries >= 4 ? 0.3 + 0.7 * fast : 1) + 0.2 * way.p + (s.idea === e ? 1 : 0);
     // Det han ikke lenger blir bedre til – enten han kan det godt eller bare sånn passe – kjeder ham. Det han aldri får til, enda mer.
     if (tries >= 8 && !moving) v -= 0.35; if (tries >= 6 && fast <= 0.08 && slow <= 0.1) v -= 0.25;
     list.push([e, v]);
@@ -486,7 +510,7 @@ function pickAim(s: AlfState, x: Uint8Array, want: (e: number) => Thought | null
   // Ingenting frister mest: da leker han med musklene – eller, når han har levd en stund, med noe han kan fra før.
   if (e < 0 && list.length && rnd() > Math.max(0.15, 1 - s.cells.length / 60)) e = list[Math.floor(rnd() * list.length)]![0];
   if (e < 0) return;
-  s.aim = { e, t: s.tick, n: 0, did: "" }; if (s.idea === e) s.idea = -1;
+  s.aim = { e, t: s.tick, n: 0, did: "", seen: [] }; if (s.idea === e) s.idea = -1;
 }
 /** Målet er nådd eller oppgitt. Han husker hvordan det gikk – det er det som avgjør hva han får lyst til siden. */
 function endAim(s: AlfState, won: boolean, out: AlfEvent[]) {
@@ -526,7 +550,7 @@ function chunk(s: AlfState): number[] | null {
   s.traces = s.traces.map((t) => t.split(best).join(chr(id)));
   return seq;
 }
-const DREAM: Record<Act, string> = { rest: "å sove", eat: "stjernebær", roam: "en lang tur", gather: "noe han fant", build: "byggverket sitt", sing: "sangen sin", greet: "at noen hilste på ham" };
+const DREAM: Record<Act, string> = { rest: "å sove", eat: "søte bær", roam: "en lang tur", gather: "noe han fant", build: "byggverket sitt", sing: "sangen sin", greet: "at noen hilste på ham" };
 /**
  * Drøm. Noen ganger setter han sammen en ferdighet av det som har lyktes. Andre ganger tenker han seg tilbake til et sted
  * han husker, og kommer på hvordan noe han sjelden har prøvd, kunne gått – en idé han får lyst til å prøve når han våkner.
@@ -564,49 +588,124 @@ function tidy(s: AlfState): { grew: number; pruned: number } {
 const sizeOf = (s: AlfState) => NF + NM + s.skills.length + s.cells.length;
 
 // ─── Ett steg i livet ────────────────────────────────────────────────────────────────────────────────────────
+// Kartet han har i beina: bakken i halvmeters ruter, alt som henger sammen med stien han bor ved. Bare der setter han foten.
+// Slik blir han aldri stående bak en bekk han ikke kommer over igjen – og han finner veien rundt når rett fram er stengt.
+const GRID = 0.5, TURNS = [0, 0.7, -0.7, 1.4, -1.4];
+type Land = { areas: number; x0: number; z0: number; nx: number; nz: number; land: Uint8Array; seen: Int32Array; link: Int32Array; gen: number };
+const LANDS = new WeakMap<AlfWorld["walkable"], Land>();
+function landOf(w: AlfWorld): Land {
+  const old = LANDS.get(w.walkable); if (old && old.areas === w.areas) return old;
+  let ax = Infinity, bx = -Infinity, az = Infinity, bz = -Infinity;
+  for (const p of [w.home, ...w.hubs, ...w.sites, ...w.bushes]) { ax = Math.min(ax, p[0]); bx = Math.max(bx, p[0]); az = Math.min(az, p[1]); bz = Math.max(bz, p[1]); }
+  const x0 = Math.floor((ax - 40) / GRID), z0 = Math.floor((az - 40) / GRID), nx = Math.ceil((bx + 40) / GRID) - x0 + 1, nz = Math.ceil((bz + 40) / GRID) - z0 + 1;
+  // 0 = ukjent, 255 = der går det ikke an å stå, ellers hvilken sammenhengende flekk det er (én per sti-knute som ikke alt er nådd).
+  const land = new Uint8Array(nx * nz), free = (c: number) => w.walkable(((c % nx) + x0) * GRID, (Math.floor(c / nx) + z0) * GRID);
+  [w.home, ...w.hubs.slice(0, Math.max(1, w.areas))].forEach((p, id) => {
+    const i = Math.round(p[0] / GRID) - x0, j = Math.round(p[1] / GRID) - z0, queue: number[] = [];
+    for (const [di, dj] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const c = (j + dj!) * nx + i + di!; if (land[c]! > 0 && land[c]! < 255) return; if (!land[c] && free(c)) { land[c] = id + 1; queue.push(c); break; } }
+    for (let q = 0; q < queue.length; q++) {
+      const c = queue[q]!, ci = c % nx, cj = (c - ci) / nx;
+      for (const n of [ci > 0 ? c - 1 : -1, ci < nx - 1 ? c + 1 : -1, cj > 0 ? c - nx : -1, cj < nz - 1 ? c + nx : -1]) if (n >= 0 && !land[n]) { if (free(n)) { land[n] = id + 1; queue.push(n); } else land[n] = 255; }
+    }
+  });
+  const made: Land = { areas: w.areas, x0, z0, nx, nz, land, seen: new Int32Array(nx * nz), link: new Int32Array(nx * nz), gen: 0 };
+  LANDS.set(w.walkable, made); return made;
+}
+const isLand = (m: Land, c: number) => m.land[c]! > 0 && m.land[c]! < 255;
+/** Står dette stedet på kartet – er minst ett av de fire hjørnene rundt det trygg grunn? */
+function onLand(m: Land, x: number, z: number): boolean {
+  const i = Math.floor(x / GRID) - m.x0, j = Math.floor(z / GRID) - m.z0; if (i < 0 || j < 0 || i >= m.nx - 1 || j >= m.nz - 1) return false;
+  const c = j * m.nx + i; return isLand(m, c) || isLand(m, c + 1) || isLand(m, c + m.nx) || isLand(m, c + m.nx + 1);
+}
+/** Ett skritt mot et sted: rett fram, ellers et lite skritt til siden rundt stammer og steiner. */
+function hop(w: AlfWorld, m: Land, at: number[], dx: number, dz: number, d: number): boolean {
+  const len = Math.min(0.5, d), dir = Math.atan2(dx, dz);
+  for (const turn of TURNS) { const x = round2(at[0]! + Math.sin(dir + turn) * len), z = round2(at[1]! + Math.cos(dir + turn) * len); if (w.walkable(x, z) && onLand(m, x, z)) { at[0] = x; at[1] = z; return true; } }
+  return false;
+}
+/** Ett strekk rett mot et punkt, tenkt akkurat slik beina går det. `at` flyttes dit han ender. */
+function stride(w: AlfWorld, m: Land, at: number[], tx: number, tz: number): boolean {
+  for (let steps = 0; ; steps++) { const dx = tx - at[0]!, dz = tz - at[1]!, d = Math.hypot(dx, dz); if (d < 0.7) return true; if (steps > 600 || !hop(w, m, at, dx, dz, d)) return false; }
+}
+/** Kommer han fram om han går denne veien fra `from`? */
+function passable(w: AlfWorld, from: readonly number[], route: readonly number[]): boolean {
+  const m = landOf(w), at = [from[0]!, from[1]!];
+  for (let i = 0; i + 1 < route.length; i += 2) if (!stride(w, m, at, route[i]!, route[i + 1]!)) return false;
+  return true;
+}
+/** Veien rundt: over trygg grunn fra der han står til et sted, kortet ned til de få punktene han må svinge ved – hvert strekk prøvd slik beina går det. */
+function wayRound(w: AlfWorld, from: readonly number[], to: readonly number[]): number[] | null {
+  const m = landOf(w), { nx, nz, x0, z0, land, seen, link } = m, gi = Math.round(to[0]! / GRID) - x0, gj = Math.round(to[1]! / GRID) - z0, goal = gj * nx + gi;
+  if (gi < 0 || gj < 0 || gi >= nx || gj >= nz || !isLand(m, goal)) return null;
+  const gen = ++m.gen, open: number[][] = [];
+  const put = (c: number, g: number, from: number) => { if (seen[c] === gen || land[c] !== land[goal]) return; seen[c] = gen; link[c] = from; const f = g + Math.abs((c % nx) - gi) + Math.abs(Math.floor(c / nx) - gj); (open[f] ??= []).push(c, g); };
+  const i0 = Math.floor(from[0]! / GRID) - x0, j0 = Math.floor(from[1]! / GRID) - z0;
+  if (i0 >= 0 && j0 >= 0 && i0 < nx - 1 && j0 < nz - 1) for (const c of [j0 * nx + i0, j0 * nx + i0 + 1, (j0 + 1) * nx + i0, (j0 + 1) * nx + i0 + 1]) put(c, 0, -1);
+  let found = false;
+  for (let f = 0; f < open.length && !found; f++) {
+    const q = open[f]; if (!q) continue;
+    for (let k = 0; k < q.length; k += 2) { const c = q[k]!, g = q[k + 1]! + 1, ci = c % nx, cj = (c - ci) / nx; if (c === goal) { found = true; break; } if (ci > 0) put(c - 1, g, c); if (ci < nx - 1) put(c + 1, g, c); if (cj > 0) put(c - nx, g, c); if (cj < nz - 1) put(c + nx, g, c); }
+  }
+  if (!found) return null;
+  const cells: number[] = []; for (let c = goal; c >= 0; c = link[c]!) cells.push(c); cells.reverse();
+  const px = (k: number) => ((cells[k]! % nx) + x0) * GRID, pz = (k: number) => (Math.floor(cells[k]! / nx) + z0) * GRID, out: number[] = [], at = [from[0]!, from[1]!];
+  for (let i = -1; i < cells.length - 1; ) {
+    let j = -1;
+    // Så langt fram han kan gå i ett strekk – det blir neste sving.
+    for (let jump = 64; jump >= 1 && j < 0; jump >>= 1) { const k = Math.min(cells.length - 1, i + jump), probe = [at[0]!, at[1]!]; if (stride(w, m, probe, px(k), pz(k))) { j = k; at[0] = probe[0]!; at[1] = probe[1]!; } }
+    if (j < 0) return null;
+    out.push(px(j), pz(j)); i = j;
+  }
+  if (stride(w, m, at, to[0]!, to[1]!)) out.push(to[0]!, to[1]!);
+  return out;
+}
+/** Veien beina hans finner fra et sted til et annet i samme område: rett fram når det går, ellers rundt. Null når det ikke finnes noen vei. */
+export function alfWay(w: AlfWorld, from: readonly number[], to: readonly number[]): number[] | null {
+  return passable(w, from, to) ? [to[0]!, to[1]!] : wayRound(w, from, to);
+}
+/** Står han utenfor kartet (det kunne skje før han fikk det i beina), kravler han rett til nærmeste trygge grunn. */
+function ashore(s: AlfState, w: AlfWorld, m: Land) {
+  const ci = Math.round(s.x / GRID) - m.x0, cj = Math.round(s.z / GRID) - m.z0; let tx = w.home[0], tz = w.home[1], near = Infinity;
+  for (let r = 1; r <= 80 && near === Infinity; r++) for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di += Math.abs(dj) === r ? 1 : 2 * r) {
+    const i = ci + di, j = cj + dj; if (i < 0 || j < 0 || i >= m.nx || j >= m.nz || !isLand(m, j * m.nx + i)) continue;
+    const x = (i + m.x0) * GRID, z = (j + m.z0) * GRID, d = Math.hypot(x - s.x, z - s.z); if (d < near) { near = d; tx = x; tz = z; }
+  }
+  const d = Math.hypot(tx - s.x, tz - s.z), step = Math.min(1, d); if (d < 0.01) return;
+  s.x = round2(s.x + ((tx - s.x) / d) * step); s.z = round2(s.z + ((tz - s.z) / d) * step); s.goal = null; s.route = [];
+}
 function walk(s: AlfState, w: AlfWorld): "going" | "there" | "blocked" {
   if (!s.goal) return "there";
-  let reach = (1 + s.gene.legs * 1.6) * TICK_SECONDS;
-  while (reach > 0) {
-    const dx = s.goal[0] - s.x, dz = s.goal[1] - s.z, d = Math.hypot(dx, dz);
-    if (d < 0.7) { if (s.route.length >= 2) { s.goal = [s.route.shift()!, s.route.shift()!]; continue; } s.goal = null; return "there"; }
-    const hop = Math.min(0.5, d, reach), dir = Math.atan2(dx, dz); let moved = false;
-    // Rett fram, ellers et lite skritt til siden rundt stammer og steiner.
-    for (const turn of [0, 0.7, -0.7, 1.4, -1.4]) { const x = round2(s.x + Math.sin(dir + turn) * hop), z = round2(s.z + Math.cos(dir + turn) * hop); if (w.walkable(x, z)) { s.x = x; s.z = z; moved = true; break; } }
-    if (!moved) { s.goal = null; s.route = []; return "blocked"; }
-    reach -= hop; s.life.walk += hop; s.energy = clamp(s.energy - hop * 0.08, 0, 100);
+  const m = landOf(w), at = [s.x, s.z];
+  // Like mange skritt i hvert steg av livet, så veien han har sett for seg, er veien han går.
+  for (let n = Math.max(2, Math.round(((1 + s.gene.legs * 1.6) * TICK_SECONDS) / 0.5)); n > 0; n--) {
+    const dx = s.goal[0] - at[0]!, dz = s.goal[1] - at[1]!, d = Math.hypot(dx, dz);
+    if (d < 0.7) { if (s.route.length >= 2) { s.goal = [s.route.shift()!, s.route.shift()!]; n++; continue; } s.goal = null; return "there"; }
+    if (!hop(w, m, at, dx, dz, d)) { s.goal = null; s.route = []; return "blocked"; }
+    const len = Math.min(0.5, d); s.x = at[0]!; s.z = at[1]!; s.life.walk += len; s.energy = clamp(s.energy - len * 0.08, 0, 100);
   }
   return "going";
 }
-/** Kommer han fram om han går denne veien? Samme skritt som i `walk`, bare tenkt – så han ikke går seg fast bak en bekk eller en skrent. */
-function passable(s: AlfState, w: AlfWorld, route: readonly number[]): boolean {
-  let x = s.x, z = s.z;
-  for (let i = 0, steps = 0; i + 1 < route.length; i += 2) for (;;) {
-    const dx = route[i]! - x, dz = route[i + 1]! - z, d = Math.hypot(dx, dz); if (d < 0.7) break;
-    const hop = Math.min(0.5, d), dir = Math.atan2(dx, dz); let moved = false;
-    for (const turn of [0, 0.7, -0.7, 1.4, -1.4]) { const nx = round2(x + Math.sin(dir + turn) * hop), nz = round2(z + Math.cos(dir + turn) * hop); if (w.walkable(nx, nz)) { x = nx; z = nz; moved = true; break; } }
-    if (!moved || ++steps > 600) return false;
-  }
-  return true;
-}
 /**
- * Han legger veien til et sted: langs stien når det ligger i et annet område, ellers rett fram. Er den rette veien stengt,
- * går han om funnstedet (som ligger på stien). Finner han ingen vei han kommer fram på, prøver han likevel rett fram.
+ * Han legger veien til et sted: rett fram – langs stien når det ligger i et annet område – og ellers rundt det som står i veien.
+ * Finnes det ingen vei, blir han stående. Bare hjem, til funnstedet og langs stien prøver han uansett (`anyway`).
  */
-function headFor(s: AlfState, w: AlfWorld, x: number, z: number, area: number) {
-  const to = [round2(x), round2(z)], hub = w.hubs[s.area] ?? w.hubs[0]!, direct = area !== s.area ? [...w.road(s.area, area), ...to] : to;
-  const route = passable(s, w, direct) ? direct : [...(passable(s, w, [hub[0], hub[1], ...direct]) ? [hub[0], hub[1]] : []), ...direct];
-  s.route = route.slice(2); s.goal = [route[0]!, route[1]!];
+function headFor(s: AlfState, w: AlfWorld, x: number, z: number, area: number, anyway = false) {
+  const to = [round2(x), round2(z)], here = [s.x, s.z], hub = w.hubs[s.area] ?? w.hubs[0]!, far = area !== s.area, direct = far ? [...w.road(s.area, area), ...to] : to;
+  let route: number[] | null = passable(w, here, direct) ? direct : null;
+  if (!route) { const round = wayRound(w, here, far ? hub : to), all = round && far ? [...round, ...direct] : round; if (all && all.length <= 60 && (!far || passable(w, here, all))) route = all; }
+  if (!route && anyway) route = direct;
+  if (route) { s.route = route.slice(2); s.goal = [route[0]!, route[1]!]; }
 }
-/** «Gå» betyr: dit han ser. Ut i det blå går han bare dit han ser at han kommer fram. */
+/** «Gå» betyr: dit han ser. */
 function setOff(s: AlfState, w: AlfWorld, rnd: () => number) {
   const L = s.look, hub = w.hubs[s.area] ?? w.hubs[0]!;
-  if (L === 0) headFor(s, w, w.home[0], w.home[1], 0);
-  else if (L === 1) headFor(s, w, hub[0], hub[1], s.area);
-  else if (L === 2 || L === 3) { const to = s.area + (L === 2 ? 1 : -1), far = w.hubs[to]; if (far && to >= 0 && to < w.areas) headFor(s, w, far[0], far[1], to); }
-  else if (L === 4) { if (w.hero) { const d = Math.hypot(s.x - w.hero.x, s.z - w.hero.z) || 1, x = round2(w.hero.x + ((s.x - w.hero.x) / d) * 2), z = round2(w.hero.z + ((s.z - w.hero.z) / d) * 2); if (d > 2.6) s.goal = w.walkable(x, z) ? [x, z] : [round2(w.hero.x), round2(w.hero.z)]; } }
+  if (L === 0) headFor(s, w, w.home[0], w.home[1], 0, true);
+  else if (L === 1) headFor(s, w, hub[0], hub[1], s.area, true);
+  else if (L === 2 || L === 3) { const to = s.area + (L === 2 ? 1 : -1), far = w.hubs[to]; if (far && to >= 0 && to < w.areas) headFor(s, w, far[0], far[1], to, true); }
+  else if (L === 4) { if (w.hero) { const d = Math.hypot(s.x - w.hero.x, s.z - w.hero.z) || 1; if (d > 2.6) headFor(s, w, w.hero.x + ((s.x - w.hero.x) / d) * 2, w.hero.z + ((s.z - w.hero.z) / d) * 2, s.area); } }
+  else if (L >= 30) { const b = w.bushes[L - 30], turn = rnd() * TAU; if (b) headFor(s, w, b[0] + Math.sin(turn) * 1.3, b[1] + Math.cos(turn) * 1.3, b[2]); }
   else if (L >= 10) { const site = w.sites[L - 10], turn = rnd() * TAU; if (site) headFor(s, w, site[0] + Math.sin(turn) * 1.9, site[1] + Math.cos(turn) * 1.9, site[2]); }
-  else { const far = 6 + s.gene.legs * 16; for (let i = 0; i < 6 && !s.goal; i++) { const turn = rnd() * TAU, d = 2 + rnd() * far, x = round2(hub[0] + Math.sin(turn) * d), z = round2(hub[1] + Math.cos(turn) * d); if (w.walkable(x, z) && passable(s, w, [x, z])) s.goal = [x, z]; } }
+  else { const far = 6 + s.gene.legs * 16; for (let i = 0; i < 6 && !s.goal; i++) { const turn = rnd() * TAU, d = 2 + rnd() * far; headFor(s, w, hub[0] + Math.sin(turn) * d, hub[1] + Math.cos(turn) * d, s.area); } }
 }
 /** Han setter i gang en muskel. */
 function start(s: AlfState, w: AlfWorld, m: number, x: Uint8Array, rnd: () => number) {
@@ -629,6 +728,8 @@ function decide(s: AlfState, w: AlfWorld, rnd: () => number, out: AlfEvent[], op
     // Mangler det bare én ting før han kan gjøre det han vil, hender det at han prøver likevel – slik blir han kvitt det han har trodd uten grunn.
     if (s.aim && opt.plan !== false) { const way = want(s.aim.e); if (way) a = way.miss === 1 && rnd() < 0.05 && !harm(way.last) ? way.last : way.a; }
     // Står han et sted der det er muskler han knapt har prøvd, blir han lett avledet – det er slik han oppdager nye ting.
+    // Har han allerede gjort akkurat dette i akkurat denne situasjonen to ganger for det samme målet, går han i ring. Da prøver han noe annet.
+    if (s.aim && a >= 0) { const key = s.seen + chr(a); if (s.aim.seen.filter((k) => k === key).length >= 2) a = -1; else { s.aim.seen.push(key); if (s.aim.seen.length > 24) s.aim.seen.shift(); } }
     const base = situation(x) * NM; let least = 63; for (let i = 0; i < NM; i++) least = Math.min(least, num64(s.tried, base + i));
     if (least < 2 && rnd() < (least ? 0.2 : 0.45)) a = -1;
     s.how = a < 0 ? 2 : 1; if (a < 0) a = play(s, x, harm, rnd);
@@ -678,10 +779,14 @@ function putDown(s: AlfState, w: AlfWorld, rnd: () => number, out: AlfEvent[]) {
   // Et gammelt, ferdig byggverk som ikke lenger står støtt, viker for et nytt på samme plass.
   if (at >= 0 && s.works[at]!.done && !firm(s, w, s.works[at]!)) { s.works.splice(at, 1); at = -1; note(s, "Det eldste byggverket hans sank tilbake i skogbunnen."); }
   if (here >= 0 && at < 0) {
-    // Et nytt byggverk: plassen han har sett seg ut flytter hit, eller det eldste ferdige synker tilbake i skogbunnen når alle fire står.
+    // Et nytt byggverk: plassen han har sett seg ut flytter hit, eller et av de fire som står, må vike.
     const empty = s.works.findIndex((k) => !k.kinds.length), old = s.works.findIndex((k) => k.done);
     if (empty >= 0) { s.works[empty]!.site = here; s.works[empty]!.style = s.style.slice(); at = empty; }
-    else { if (s.works.length >= WORKS && old >= 0) { s.works.splice(old, 1); note(s, "Det eldste byggverket hans sank tilbake i skogbunnen."); } if (s.works.length < WORKS) at = s.works.push({ seed: (rnd() * 1e9) | 0, style: s.style.slice(), kinds: "", site: here, done: false }) - 1; }
+    else {
+      // Står det fire, må ett vike: det eldste ferdige – og er ingen ferdige, det minste av dem han aldri gjorde ferdig. Slik kan han alltid bygge der han står.
+      if (s.works.length >= WORKS) { let out = old, least = 99; if (out < 0) s.works.forEach((k, i) => { if (k.kinds.length < least) { least = k.kinds.length; out = i; } }); const gone = s.works.splice(out, 1)[0]; if (gone?.done) note(s, "Det eldste byggverket hans sank tilbake i skogbunnen."); else if (gone && gone.kinds.length >= 3) note(s, "Et byggverk han aldri gjorde ferdig, sank tilbake i skogbunnen."); }
+      at = s.works.push({ seed: (rnd() * 1e9) | 0, style: s.style.slice(), kinds: "", site: here, done: false }) - 1;
+    }
   }
   const work = s.works[at];
   if (!work || work.done) { s.carry = -1; s.just |= bit(F.lost); return; }
@@ -696,7 +801,7 @@ function emerge(s: AlfState, rnd: () => number): AlfEvent {
   // Kroppen har et budsjett: det han har gjort mest av, vokser – på bekostning av resten. Slik blir han spesialist på sitt eget liv.
   const next = GENES.map((g, i) => clamp(s.gene[g] + 1.1 * (share[i]! / total - 1 / GENES.length) + (rnd() - 0.5) * 0.1, 0.03, 1)), budget = Math.min(3, 1.9 + (s.stage + 1) * 0.06), sum = next.reduce((a, b) => a + b, 0);
   GENES.forEach((g, i) => { const to = round2(clamp((next[i]! * budget) / sum, 0.03, 1)); if (to - s.gene[g] > most) { most = to - s.gene[g]; top = g; } s.gene[g] = to; });
-  s.stage++; s.growth = 0; s.hue = round2((s.hue + (rnd() - 0.5) * 0.12 + 1) % 1); for (const k of Object.keys(s.life) as Tally[]) s.life[k] = 0;
+  s.growth = Math.max(0, s.growth - needOf(s.stage)); s.stage++; s.hue = round2((s.hue + (rnd() - 0.5) * 0.12 + 1) % 1); for (const k of Object.keys(s.life) as Tally[]) s.life[k] = 0;
   note(s, `Alf kom ut av puppen for ${s.stage}. gang. Han har fått ${SHAPES[top][2]}.`);
   return { type: "stage", gene: top };
 }
@@ -706,7 +811,11 @@ export function tick(s: AlfState, w: AlfWorld, opt: AlfOpt = {}): AlfEvent[] {
   const out: AlfEvent[] = [], rnd = dice(s);
   s.tick++;
   const fresh = Math.floor(w.food / COINS_PER_BERRY) - s.taken;
-  if (fresh > 0) { const got = Math.min(fresh, BERRY_CAP - s.berries); s.taken += fresh; if (got > 0) { s.berries += got; out.push({ type: "berries", n: got }); } }
+  // Stjernestøv fra sjakken: det metter ikke, men det får ham til å vokse.
+  if (fresh > 0) { s.taken += fresh; s.growth = Math.min(99, s.growth + fresh); out.push({ type: "berries", n: fresh }); }
+  // Bærene vokser ut igjen, enten han ser det eller ikke.
+  if (s.bush.length !== w.bushes.length) s.bush = w.bushes.map((_, i) => ripe(s, i));
+  for (let i = 0; i < s.bush.length; i++) s.bush[i] = round3(Math.min(RIPE, s.bush[i]! + REGROW));
   s.hunger = clamp(s.hunger + 0.45, 0, 100); s.sleep = clamp(s.sleep + (w.night ? 1.1 : 0.6), 0, 100); s.energy = clamp(s.energy - (s.hunger >= 90 ? 0.6 : 0.25), 0, 100); s.joy = round2(s.joy * 0.97); if (w.night) s.life.night += 0.2;
   if (s.cocoon > 0) {
     s.cocoon--; s.sleep = clamp(s.sleep - 6, 0, 100); s.energy = clamp(s.energy + 2, 0, 100); if (s.aim) s.aim.t++;
@@ -719,6 +828,10 @@ export function tick(s: AlfState, w: AlfWorld, opt: AlfOpt = {}): AlfEvent[] {
     return out;
   }
   for (let i = 0; i < 3; i++) s.itch[i] = round3(Math.min(1, s.itch[i]! + 0.004));
+  // Har han fått nok stjernestøv, spinner han seg inn – så snart han ikke er midt i noe.
+  if (!s.run && !s.stack.length && s.growth >= needOf(s.stage)) { s.cocoon = 16; s.carry = -1; s.just = bit(F.cocoon); out.push({ type: "cocoon" }); note(s, "Alf spant seg inn i en puppe."); return out; }
+  // Står han utenfor kartet han har i beina, kravler han inn på trygg grunn igjen.
+  const ground = landOf(w); if (!w.walkable(s.x, s.z) || !onLand(ground, s.x, s.z)) ashore(s, w, ground);
   if (!s.run) decide(s, w, rnd, out, opt);
   const run = s.run!, m = run.m, px = s.x, pz = s.z, way = walk(s, w), here = Math.min(w.areas - 1, w.areaOf(s.x, s.z)); let done = true;
   s.left--; run.d = round2(run.d + Math.hypot(s.x - px, s.z - pz));
@@ -732,14 +845,13 @@ export function tick(s: AlfState, w: AlfWorld, opt: AlfOpt = {}): AlfEvent[] {
     if (done && rested() && s.tick - run.t >= 3) s.just |= bit(F.rested);
   } else if (m === M.go) { done = way !== "going" || s.left <= 0; run.ok = run.d >= 1; if (done && run.d >= 45) s.just |= bit(F.far); }
   else if (m === M.take) {
-    done = s.left <= 0; const hub = w.hubs[s.area] ?? w.hubs[0]!;
-    if (done && s.carry < 0 && s.energy > 5 && Math.hypot(hub[0] - s.x, hub[1] - s.z) < 3) { const list = FINDS[s.area] ?? FINDS[0]!; s.carry = rnd() < s.gene.glow * 0.5 ? 4 : list[Math.floor(rnd() * list.length)]!; s.energy = clamp(s.energy - 3, 0, 100); run.ok = true; }
+    done = s.left <= 0; const hub = w.hubs[s.area] ?? w.hubs[0]!, bush = bushAt(s, w);
+    // Ved en busk med bær plukker han et bær i sekken. Ved et funnsted tar han noe å bygge med.
+    if (done && bush >= 0 && s.berries < POUCH) { s.bush[bush] = round3(ripe(s, bush) - 1); s.berries++; run.ok = true; out.push({ type: "pick", bush }); }
+    else if (done && s.carry < 0 && s.energy > 5 && Math.hypot(hub[0] - s.x, hub[1] - s.z) < 3) { const list = FINDS[s.area] ?? FINDS[0]!; s.carry = rnd() < s.gene.glow * 0.5 ? 4 : list[Math.floor(rnd() * list.length)]!; s.energy = clamp(s.energy - 3, 0, 100); run.ok = true; }
   } else if (m === M.put) { if (s.carry >= 0) { putDown(s, w, rnd, out); run.ok = true; } }
   else if (m === M.eat) {
-    if (s.berries >= 1 && s.hunger > 15) {
-      s.berries--; s.hunger = clamp(s.hunger - 34, 0, 100); s.energy = clamp(s.energy + 8 + s.gene.tail * 10, 0, 100); s.growth++; s.life.eat++; s.just |= bit(F.ate); run.ok = true; out.push({ type: "eat" });
-      if (s.growth >= needOf(s.stage)) { s.cocoon = 16; s.carry = -1; s.just |= bit(F.cocoon); out.push({ type: "cocoon" }); note(s, "Alf spant seg inn i en puppe."); }
-    }
+    if (s.berries >= 1 && s.hunger > 15) { s.berries--; s.hunger = clamp(s.hunger - 34, 0, 100); s.energy = clamp(s.energy + 8 + s.gene.tail * 10, 0, 100); s.life.eat++; s.just |= bit(F.ate); run.ok = true; out.push({ type: "eat" }); }
   } else if (m === M.sound) {
     // Lyd: han endrer litt på sangen sin, og beholder det nye når han selv liker det minst like godt.
     const next = s.song.slice(), r = rnd(), at = Math.floor(rnd() * next.length), up = rnd() < 0.5 ? 1 : -1;
@@ -776,8 +888,8 @@ const TOWARD: Record<number, string> = { 0: "går hjemover", 1: "går mot et fun
 export function alfDoing(s: AlfState): string {
   const mood = moodOf(s), m = s.last;
   if (mood === "puppe") return "ligger i puppen"; if (mood === "sover") return "sover";
-  if (m === M.go) return s.goal ? (s.look >= 10 ? (s.carry >= 0 ? "bærer noe til en byggeplass" : "går mot en byggeplass") : TOWARD[s.look] ?? "går") : "blir stående";
-  return ["hviler", "ser seg om", "ser seg om", "går", "leter etter noe å bygge med", s.just & bit(F.grew) ? "bygger" : "setter noe fra seg", "spiser stjernebær", "synger", "vinker"][m] ?? "hviler";
+  if (m === M.go) return s.goal ? (s.look >= 30 ? "går mot en bærbusk" : s.look >= 10 ? (s.carry >= 0 ? "bærer noe til en byggeplass" : "går mot en byggeplass") : TOWARD[s.look] ?? "går") : "blir stående";
+  return ["hviler", "ser seg om", "ser seg om", "går", s.look >= 30 ? "plukker bær" : "leter etter noe å bygge med", s.just & bit(F.grew) ? "bygger" : "setter noe fra seg", "spiser bær", "synger", "vinker"][m] ?? "hviler";
 }
 /** Hjernen slik den kan tegnes: sansene til venstre, musklene og ferdighetene til høyre, og cellene han har grodd i en spiral i midten. */
 function brainOf(s: AlfState, x: Uint8Array): AlfView["net"] {
@@ -800,7 +912,7 @@ function brainOf(s: AlfState, x: Uint8Array): AlfView["net"] {
 }
 /** Det en celle har lært, sagt med ord: «Når han tar mens han er ved et funnsted: han bærer noe.» */
 function theoryOf(s: AlfState, c: string): string {
-  const a = cellA(c), g = cellG(c), told = a === M.go ? g : 8, rule = ruleOf(c).filter(([f]) => told === 8 || f !== F.look + g).sort((u, v) => v[1] - u[1]).slice(0, 2).map(([f, v], i) => (v ? FEEL[f]![1] : FEEL[f]![1].replace(/^(\S+) /, "$1 ikke ")).replace(i ? /^han / : /^$/, ""));
+  const a = cellA(c), g = cellG(c), told = a === M.go ? g : 8, rule = ruleOf(c).filter(([f]) => told === 8 || f !== lookOf(g)).sort((u, v) => v[1] - u[1]).slice(0, 2).map(([f, v], i) => (v ? FEEL[f]![1] : FEEL[f]![1].replace(/^(\S+) /, "$1 ikke ")).replace(i ? /^han / : /^$/, ""));
   return `Når han ${say(s, a, told)}${rule.length ? ` mens ${rule.join(" og ")}` : ""}: ${happens(cellE(c))}.`;
 }
 export function alfView(s: AlfState): AlfView {
@@ -826,28 +938,44 @@ export function alfView(s: AlfState): AlfView {
 /** Det som er lagret, eller null når det ikke er en Alf vi kjenner igjen (da blir det født en ny). */
 export function alfOf(raw: unknown, sites: number): AlfState | null {
   const a = raw as AlfState | undefined, num = (v: unknown, lo: number, hi: number) => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi, int = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && num(v, lo, hi), list = (v: unknown, n: number, lo: number, hi: number) => Array.isArray(v) && v.length === n && v.every((x) => num(x, lo, hi));
-  const text = (v: unknown, n: number): v is string => typeof v === "string" && v.length === n && /^[\w-]*$/.test(v), bits = (1 << (NF - TR)) - 1;
+  const text = (v: unknown, n: number): v is string => typeof v === "string" && v.length === n && /^[\w-]*$/.test(v), bits = (1 << (TE - TR)) - 1;
   if (!a || typeof a !== "object") return null;
   // En Alf fra før han fikk muskler og egne mål beholder kroppen, byggverkene, sangen og dagboka – og får en nyfødt hjerne.
-  if ((a.v as number) === 1 || (a.v as number) === 2) {
+  const first = (a.v as number) === 1 || (a.v as number) === 2;
+  if (first) {
     const old = a as unknown as Record<string, unknown>; for (const k of ["q", "k", "habits", "cells", "from", "to", "w", "seen", "rbar", "r0", "picks", "mem", "plan", "last", "streak", "temper", "n", "dreams"]) delete old[k];
     if (!int(a.seed, -2147483648, 2147483647) || !Array.isArray(a.diary) || !Array.isArray(a.works) || !a.gene) return null;
-    Object.assign(a, mind(dice(a)), { v: 3, goal: null, route: [], doing: "rest", left: 0 });
+    Object.assign(a, mind(dice(a)), { goal: null, route: [], doing: "rest", left: 0 });
     try { a.high = Math.max(0, ...a.works.map((w) => judge(w, a.gene).height)); } catch { return null; }
     note(a, "Alf fikk en ny og større hjerne. Nå må han finne ut av alt selv – helt fra musklene.");
   }
-  if (a.v !== 3) return null;
+  // En Alf fra før bærbuskene beholder alt han har lært: cellene og alt han teller per hendelse, får plass til de to nye sansene
+  // (å se mot bær og å stå ved en busk – de har aldri vært på). Stjernebærene han hadde spart, blir til stjernestøv, og han får
+  // tre bær i sekken å begynne med.
+  if (first || (a.v as number) === 3) {
+    if (!num(a.berries, 0, 1e6) || !num(a.growth, 0, 99) || !Array.isArray(a.diary)) return null;
+    if (!first) {
+      const short = 22 + 46, long = short + 46;
+      if (!Array.isArray(a.cells) || !a.cells.every((c) => typeof c === "string" && (c.length === short || c.length === long))) return null;
+      a.cells = a.cells.map((c) => c.slice(0, 56) + "00" + c.slice(56, short) + (c.length === long ? c.slice(short) + "00" : ""));
+      for (const k of ["gt", "gw", "gf", "gs", "temper"] as const) { const v: unknown = a[k]; if (!Array.isArray(v) || v.length !== 92) return null; v.push(0, 0, 0, 0); }
+      if (a.aim && typeof a.aim === "object") a.aim.seen = [];
+    }
+    Object.assign(a, { v: 4, growth: Math.min(99, a.growth + a.berries), berries: 3, bush: [] });
+    note(a, "Det har begynt å vokse bær på buskene i skogen.");
+  }
+  if (a.v !== 4) return null;
   const skill = (id: unknown) => Array.isArray(a.skills) && a.skills.some((k) => !!k && k.id === id);
-  const ok = int(a.seed, -2147483648, 2147483647) && num(a.tick, 0, 1e9) && num(a.at, 0, 1e14) && [a.energy, a.hunger, a.sleep].every((v) => num(v, 0, 100)) && num(a.joy, 0, 1) && num(a.berries, 0, BERRY_CAP) && num(a.taken, -1e9, 1e9) && num(a.growth, 0, 99) && num(a.stage, 0, 9999) && num(a.cocoon, 0, 99)
+  const ok = int(a.seed, -2147483648, 2147483647) && num(a.tick, 0, 1e9) && num(a.at, 0, 1e14) && [a.energy, a.hunger, a.sleep].every((v) => num(v, 0, 100)) && num(a.joy, 0, 1) && int(a.berries, 0, POUCH) && num(a.taken, -1e9, 1e9) && num(a.growth, 0, 99) && num(a.stage, 0, 9999) && num(a.cocoon, 0, 99)
     && !!a.gene && GENES.every((g) => num(a.gene[g], 0, 1)) && num(a.hue, 0, 1) && list(a.temper, NE, -1, 1) && list(a.drive, 3, 0, 1) && list(a.itch, 3, 0, 1) && !!a.life && (Object.keys(SHAPES) as Gene[]).every((g) => num(a.life[SHAPES[g][0]], 0, 1e9))
     && num(a.x, -200, 200) && num(a.z, -200, 200) && int(a.area, 0, 3) && (a.goal === null || list(a.goal, 2, -200, 200)) && Array.isArray(a.route) && a.route.length <= 60 && a.route.every((v) => num(v, -200, 200)) && ACTS.includes(a.doing) && num(a.left, -5, 99) && int(a.carry, -1, KINDS.length - 1)
-    && (int(a.look, 0, 5) || int(a.look, 10, 9 + sites)) && int(a.last, 0, NM - 1) && int(a.just, 0, bits) && int(a.how, 0, 2) && text(a.seen, PACKED)
+    && (int(a.look, 0, 5) || int(a.look, 10, 9 + sites) || int(a.look, 30, 45)) && Array.isArray(a.bush) && a.bush.length <= 16 && a.bush.every((v) => num(v, 0, RIPE)) && int(a.last, 0, NM - 1) && int(a.just, 0, bits) && int(a.how, 0, 2) && text(a.seen, PACKED)
     && (a.run === null || (!!a.run && int(a.run.m, 0, NM - 1) && text(a.run.x, PACKED) && num(a.run.t, 0, 1e9) && typeof a.run.ok === "boolean" && num(a.run.d, 0, 1e4)))
     && Array.isArray(a.skills) && a.skills.length <= MAX_SKILLS && new Set(a.skills.map((k) => k?.id)).size === a.skills.length
     && a.skills.every((k) => !!k && int(k.id, NM, NM + MAX_SKILLS - 1) && Array.isArray(k.seq) && k.seq.length >= 2 && k.seq.length <= 4 && k.seq.every((q) => int(q, 0, NM - 1) || (q !== k.id && skill(q))) && num(k.used, 0, 9999) && num(k.born, 0, 1e9))
     && Array.isArray(a.stack) && a.stack.length <= 3 && a.stack.every((f) => !!f && int(f.id, NM, NM + MAX_SKILLS - 1) && int(f.i, 0, 3) && text(f.x, PACKED) && int(f.j, 0, bits))
-    && Array.isArray(a.cells) && a.cells.length <= MAX_CELLS && a.cells.every((c) => (text(c, CELL) || (text(c, C.off) && num64(c, C.miss) === 0)) && (cellA(c) < NM || skill(cellA(c))) && cellG(c) <= 8 && num64(c, C.sense) < NF && num64(c, C.up) <= 1 && cellK(c) <= cellN(c))
-    && (a.aim === null || (!!a.aim && int(a.aim.e, 0, NE - 1) && num(a.aim.t, 0, 1e9) && num(a.aim.n, 0, 999) && typeof a.aim.did === "string" && a.aim.did.length <= 24 && /^[\w-]*$/.test(a.aim.did)))
+    && Array.isArray(a.cells) && a.cells.length <= MAX_CELLS && a.cells.every((c) => (text(c, CELL) || (text(c, C.off) && num64(c, C.miss) === 0)) && (cellA(c) < NM || skill(cellA(c))) && cellG(c) <= 9 && num64(c, C.sense) < NF && num64(c, C.up) <= 1 && cellK(c) <= cellN(c))
+    && (a.aim === null || (!!a.aim && int(a.aim.e, 0, NE - 1) && num(a.aim.t, 0, 1e9) && num(a.aim.n, 0, 999) && typeof a.aim.did === "string" && a.aim.did.length <= 24 && /^[\w-]*$/.test(a.aim.did) && Array.isArray(a.aim.seen) && a.aim.seen.length <= 24 && a.aim.seen.every((k) => text(k, PACKED + 1))))
     && list(a.gt, NE, 0, 9999) && list(a.gw, NE, 0, 9999) && list(a.gf, NE, 0, 100) && list(a.gs, NE, 0, 100)
     && text(a.tried, 64 * NM) && Array.isArray(a.traces) && a.traces.length <= TRACES && a.traces.every((t) => typeof t === "string" && t.length <= 24 && /^[\w-]*$/.test(t)) && Array.isArray(a.mem) && a.mem.length <= MEMORIES && a.mem.every((m) => text(m, PACKED)) && int(a.idea, -1, NE - 1)
     && list(a.n, 3, 0, 1e9) && num(a.now, 0, 1) && int(a.then, 0, 60) && num(a.eps, 0, 1e9) && num(a.dreams, 0, 1e9) && num(a.found, 0, 1e9) && num(a.sprout, 0, 1e9) && num(a.high, 0, 1e4)

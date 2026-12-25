@@ -42,8 +42,9 @@ import {
 import { ALF_PLACES, alfRoad } from "../gaffelskogen";
 import { TICK_SECONDS, alfDoing, alfFooting, alfOf, alfView, greeted, newAlf, shapeOf, tick as alfTick, wake, type AlfState, type AlfView, type AlfWorld } from "../alf";
 /** Det Alf drømmer om, som et lite tegn i tankebobla. */
-const DREAMS: Record<string, string> = { rest: "💤", eat: "⭐", roam: "👣", gather: "🔎", build: "🧱", sing: "🎵", greet: "👋" };
+const DREAMS: Record<string, string> = { rest: "💤", eat: "🍒", roam: "👣", gather: "🔎", build: "🧱", sing: "🎵", greet: "👋" };
 import { AlfRig } from "./alf";
+import { AlfBushes } from "./alf-bushes";
 import { AlfGlade } from "./alf-glade";
 import { Ground } from "../ground";
 import { Input } from "../input";
@@ -82,7 +83,7 @@ export type Port = {
   freeGuardian: (id: number) => void;
   discoverBank: (bank: number) => void;
   takeResult: () => LastResult | null;
-  /** Alf (se ../alf.ts): det som er lagret om ham, lagring, og maten hans – mynter vunnet ved brettet i alt. */
+  /** Alf (se ../alf.ts): det som er lagret om ham, lagring, og stjernestøvet hans – mynter vunnet ved brettet i alt. (Maten finner han selv.) */
   alf: () => unknown;
   saveAlf: (s: AlfState) => void;
   alfFood: () => number;
@@ -637,7 +638,7 @@ export class Adventure {
     this.unloadRiver();
     this.arena?.dispose();
     this.alfGlade?.dispose();
-    this.alfRig.dispose();
+    this.alfRig.dispose(); this.alfBushes.dispose();
     this.gone = true; this.keepAlf();
     cancelAnimationFrame(this.raf); this.paused = true; this.watch.disconnect(); this.input.dispose(); this.post.dispose(); this.mirror(false); this.body.dispose();
     this.scene.traverse((o) => { if(o instanceof THREE.InstancedMesh)o.dispose(); const m = o as THREE.Mesh; if (m.isMesh || (o as THREE.Points).isPoints) { m.geometry.dispose(); for (const x of Array.isArray(m.material) ? m.material : [m.material]) x.dispose(); } });
@@ -787,11 +788,12 @@ export class Adventure {
   private fence: { gate: string; until: number } | null = null; private fenceFx = 0;
 
   // ─── Alf: eksperimentet som lever her ─────────────────────────────────────
-  private alf!: AlfState; private alfRig!: AlfRig; private alfWorld!: AlfWorld; private alfClock = 0; private alfSave = 30; private alfDirty = false; private alfTag!: HTMLDivElement; private alfDream: { text: string; until: number } | null = null;
+  private alf!: AlfState; private alfRig!: AlfRig; private alfBushes!: AlfBushes; private alfWorld!: AlfWorld; private alfClock = 0; private alfSave = 30; private alfDirty = false; private alfTag!: HTMLDivElement; private alfDream: { text: string; until: number } | null = null;
   private bornAlf() {
     const foot = alfFooting(this.ground), now = Date.now();
-    this.alfWorld = { food: 0, areas: 1, home: ALF_PLACES.home, hubs: ALF_PLACES.hubs.map((i) => PATH[i]!), sites: ALF_PLACES.sites, road: alfRoad, walkable: foot.walkable, areaOf: (x, z) => AREAS.indexOf(areaAt(x, z)), hero: null, night: false };
+    this.alfWorld = { food: 0, areas: 1, home: ALF_PLACES.home, hubs: ALF_PLACES.hubs.map((i) => PATH[i]!), sites: ALF_PLACES.sites, bushes: ALF_PLACES.bushes, road: alfRoad, walkable: foot.walkable, areaOf: (x, z) => AREAS.indexOf(areaAt(x, z)), hero: null, night: false };
     this.alfRig = new AlfRig(foot.height, ALF_PLACES.sites); this.scene.add(this.alfRig.group, this.alfRig.works);
+    this.alfBushes = new AlfBushes(foot.height, ALF_PLACES.bushes); this.scene.add(this.alfBushes.group);
     this.alfTag = document.createElement("div"); this.alfTag.className = "adv-tag"; this.alfTag.hidden = true; this.tags.append(this.alfTag);
     this.alfSee();
     const raw = this.port.alf(), stored = raw ? alfOf(structuredClone(raw), ALF_PLACES.sites.length) : null;
@@ -799,7 +801,7 @@ export class Adventure {
     // Han har levd videre mens ingen så på.
     if (wake(this.alf, now, this.alfWorld) || !stored) this.keepAlf();
   }
-  /** Det Alf kan vite om verden akkurat nå: maten fra sjakken, hvilke porter som er åpne, og om det er kveld. */
+  /** Det Alf kan vite om verden akkurat nå: stjernestøvet fra sjakken, hvilke porter som er åpne, og om det er kveld. */
   private alfSee() { const w = this.alfWorld, hour = new Date().getHours(); w.food = this.port.alfFood(); w.areas = 1 + GATES.filter((g) => this.open.has(g.id)).length; w.night = hour >= 20 || hour < 7; w.hero = this.hero ? { x: this.hero.x, z: this.hero.z } : null; }
   private keepAlf() { this.alfDirty = false; this.alfSave = 45; this.alf.at = Date.now(); this.port.saveAlf(structuredClone(this.alf)); }
   private stepAlf(dt: number) {
@@ -809,6 +811,7 @@ export class Adventure {
       const near = Math.hypot(h.x - rig.x, h.z - rig.z) < 30; let big = false, shape = "";
       for (const e of alfTick(this.alf, this.alfWorld)) {
         if (e.type === "berries") this.fx.burst(Math.min(18, 6 + e.n * 2), rig.x, rig.head + 0.6, rig.z, 2.4, { kind: 2, color: 0xffd24a, size: 0.34, life: 1, gravity: 3 });
+        if (e.type === "pick" && near) { const top = this.alfBushes.top(e.bush); if (top) { sfx.pop(); this.fx.burst(4, top.x, top.y - 0.2, top.z, 1.2, { kind: 2, color: 0xff6f8a, size: 0.24, life: 0.5 }); } }
         if (e.type === "eat" && near) { sfx.pop(); this.fx.burst(5, rig.x, rig.head, rig.z, 1.4, { kind: 2, color: 0xffe07a, size: 0.26, life: 0.5 }); }
         if (e.type === "piece") { const top = rig.tops[e.work]; if (top) this.fx.burst(12, top.x, top.y + 0.5, top.z, 2, { kind: 2, color: 0xfff0a0, size: 0.3, life: 0.7 }); if (near) sfx.tile(4); }
         if (e.type === "sing") { if (near) sfx.alf(e.notes); for (let i = 0; i < 4; i++) this.fx.add({ x: rig.x + (Math.random() - 0.5) * 0.6, y: rig.head + 0.2 + i * 0.18, z: rig.z, vy: 0.9, vx: (Math.random() - 0.5) * 0.5, kind: 2, color: e.kept ? 0x9ff5ff : 0xd8c9ff, size: 0.24, life: 1.2, drag: 0.4 }); }
@@ -824,6 +827,7 @@ export class Adventure {
     }
     this.alfGlade?.step(dt);
     rig.update(this.alf, this.t, dt, h, !!this.alfGlade, this.port.reduced);
+    this.alfBushes.update(this.alf.bush, this.t, this.port.reduced);
     if (this.alfGlade && this.alfClock === 0) this.set({ alf: alfView(this.alf) });
     // Tankebobla når han drømmer.
     const dreamt = this.alfDream; if (dreamt && this.t < dreamt.until && this.alf.doing === "rest") this.pin(this.alfTag, rig.x, rig.head + 0.55, rig.z, 30, dreamt.text, "adv-tag adv-tag--say"); else this.alfTag.hidden = true;
