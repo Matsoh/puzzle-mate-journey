@@ -37,7 +37,7 @@ import {
   type Area,
 } from "../gaffelskogen";
 import { ALF_PLACES, alfRoad } from "../gaffelskogen";
-import { TICK_SECONDS, alfFooting, alfOf, alfView, greeted, newAlf, shapeOf, tick as alfTick, wake, type AlfState, type AlfView, type AlfWorld } from "../alf";
+import { TICK_SECONDS, alfDoing, alfFooting, alfOf, alfView, greeted, newAlf, shapeOf, tick as alfTick, wake, type AlfState, type AlfView, type AlfWorld } from "../alf";
 /** Det Alf drømmer om, som et lite tegn i tankebobla. */
 const DREAMS: Record<string, string> = { rest: "💤", eat: "⭐", roam: "👣", gather: "🔎", build: "🧱", sing: "🎵", greet: "👋" };
 import { AlfRig } from "./alf";
@@ -794,6 +794,7 @@ export class Adventure {
         if (e.type === "brain" && !this.hud.cinema) this.title("Alf har forvandlet seg", `Han har fått ${shape || "en ny kropp"} – og ${e.grew} nye nerveceller.`, 6);
         if (e.type === "dream" && near) this.alfDream = { text: `💭 ${DREAMS[e.act] ?? ""}`, until: this.t + 2.4 };
         if (e.type === "work") { big = true; if (!this.hud.cinema) this.title("Alf har bygget noe", "Ingen vet hva det er. Ikke han heller.", 5); }
+        if (e.type === "skill") { big = true; if (near && !this.hud.cinema) this.title("Alf har lært seg noe nytt", "Han satte sammen noe han kunne fra før, til en egen ferdighet.", 5); }
       }
       this.alfDirty = true; if (big) this.keepAlf();
     }
@@ -1205,7 +1206,7 @@ export class Adventure {
         ? { id: "", label: king ? "Soppkongen sover" : "Den sover ennå", locked: true, note: king ? this.kingNote() : "Slå de som er våkne først, så våkner den." }
         : { id: v.id, label: v.kind === "puzzle" ? (v.state === "done" ? "Øv på gåten" : "Løs gåten") : v.state === "done" ? `Omkamp mot ${v.name}` : v.boss ? "Utfordre Soppkongen" : `Spill mot ${v.name}` };
     }
-    if (!best && Math.hypot(h.x - this.alfRig.x, h.z - this.alfRig.z) < 3.4 && Math.abs(h.y - this.alfRig.y) < 2.5) best = { id: "alf", label: "Hils på Alf", note: `Han ${alfView(this.alf).doing}` };
+    if (!best && Math.hypot(h.x - this.alfRig.x, h.z - this.alfRig.z) < 3.4 && Math.abs(h.y - this.alfRig.y) < 2.5) best = { id: "alf", label: "Hils på Alf", note: `Han ${alfDoing(this.alf)}` };
     if (!best) {
       if (!this.run && !this.port.finds().gold.has("lights") && !this.earned.has("lights") && Math.hypot(h.x - LANTERN.x, h.z - LANTERN.z) < 2) best = { id: "lantern", label: "Tenn lykta", note: `Rekk alle lysene på ${LANTERN.seconds} sekunder` };
       else if (Math.max(Math.abs(h.x - BOARD.x), Math.abs(h.z - BOARD.z)) < 6.6 && Math.abs(h.y - BOARD.y) < 1.6) best = { id: "board", label: "Prøv Springerbrettet", note: "Hopp som en springer og finn gaffelen" };

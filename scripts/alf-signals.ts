@@ -2,7 +2,8 @@
 // Kan to nyfødte Alf-nett avtale en kode uten at vi bestemmer hva hvert tegn betyr?
 // Vi låner de to første inngangene for én bit pluss konstanten, og de to første utgangene
 // (uten medfødt preferanse). Ingen sult, søvn, vekst, drømmer eller vanlige skogshandlinger.
-import { newAlf, prefer, teach, type AlfState } from "../src/adventure/alf";
+// Nettene er Alfs første nervesystem, beholdt uendret i alf-v2-net.ts. Hjernen han har i spillet nå, er en annen (roadmap 59).
+import { newNet, prefer, teach, type Net as AlfState } from "./alf-v2-net";
 
 const input = [
   [1, 0, 0, 0, 0, 0, 0, 0, 0, 1],
@@ -12,7 +13,7 @@ const pairCount = 64,
   rounds = [0, 100, 500, 1000, 2000];
 const mask = 0b11;
 const first = (s: AlfState, bit: number) => prefer(s, input[bit]!, mask)[0]!;
-const newborn = (seed: number) => newAlf(seed, { home: [0, 0], food: 0 }, 0);
+const newborn = (seed: number) => newNet(seed);
 const policy = (s: AlfState) => [first(s, 0), first(s, 1)] as const;
 type Policy = ReturnType<typeof policy>;
 

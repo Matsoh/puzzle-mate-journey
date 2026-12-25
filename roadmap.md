@@ -424,3 +424,30 @@
 - Etter 2 000 runder for hvert av 64 par ble beregnet forventet treffandel 88,59 % med egen partner, 49,39 % med alle andre partnere, 50 % uten informasjon og 11,41 % med ombyttede tegn. Blant 61 par over 80 % brukte 31 det første tegnet for venstre, mens 30 brukte det andre. Forsøket er deterministisk. Prosentene regnes ut fra valgsannsynlighetene på begge sider med like stor vekt.
 - Tegnene, valgene og belønningen ble gitt av forsøket. Dette viser en lært kobling i en enkel oppgave, og sier foreløpig ingenting om hvordan Alf vil samarbeide med Tobias. Skriptet leser ingen spillerdata, kjøres separat og har ingen effekt i spillet.
 - Neste idé er å la fuglen og Alf lære å vise vei og teste om de kan gjenbruke eller endre tegnene når kartet eller partneren byttes.
+
+## 59. Alf får muskler, egne mål og egne ferdigheter
+
+- Hjernen i `src/adventure/alf.ts` er skrevet om. De sju ferdige handlingene (hvile, spise, utforske, lete, bygge, synge, hilse) er borte. Alf har fått 46 sanser, tre drifter (lage noe, lage lyd, selskap) og ni muskler (hvile, snu seg mot venstre, snu seg mot høyre, gå dit han ser, ta, sette ned, spise, lage lyd, vinke). Resten finner han ut selv.
+- **Celler.** Hver gang han ser at en muskel fører til noe, gror det en celle for akkurat det («ta» → «bærer noe»). Cellen lærer en regel for når det skjer, av bommene regelen ikke forklarer. Eksempel han kommer fram til selv: «Når han setter ned mens han bærer noe og er ved en byggeplass: byggverket vokser.» Å snu seg og å gå har egne celler for hver blikkretning.
+- **Tanke.** Han kjeder cellene bakover fra det han vil, til noe han kan gjøre nå. Han går utenom veier han venter seg at koster det han bærer, eller en lang tur. Kortet viser kjeden («Da må han først komme til et funnsted. Derfor: han går mot et funnsted.»).
+- **Egne mål.** Målene velger han blant det han selv har fått til å skje: det kroppen og driftene ber om, det han blir flinkere til, det som er nytt, og det han liker fra fødselen. Det som ikke lenger endrer seg, kjeder ham.
+- **Egne ferdigheter.** I søvne blir avslutninger som går igjen i rekkene som nådde et mål, til nye handlinger. De kan inngå i neste ferdighet. Eksempel fra et prøveliv: «snur seg mot høyre, så tar, så går dit han ser, så setter ned».
+- **Målt** med `bun scripts/alf-brain.ts` (tolv liv på 12 000 steg, flat prøveskog, 60 m mellom områdene). Tallene er snitt per liv:
+
+  | | biter bygget | ferdige byggverk | mål nådd | celler | ferdigheter | lagret |
+  |---|---|---|---|---|---|---|
+  | hele hjernen | 169 | 6,0 | 93 % | 384 | 11 | 41 kB |
+  | uten søvnarbeid | 170 | 5,4 | 92 % | 149 | 0 | 19 kB |
+  | uten tanke | 33 | 0,0 | 59 % | 152 | 3 | 19 kB |
+  | uten læring | 20 | 0,0 | – | 0 | 0 | 5 kB |
+
+  Tanken gir fem ganger så mange biter som mål uten plan. **Ferdighetene gir ikke flere biter** (169 mot 170). De gir litt flere ferdige byggverk og dobler det som lagres. Det er verdt å se på om de skal brukes annerledes.
+- Den forrige hjernen (55), som hadde «bygge» som ferdig handling, bygde 209 biter og 7,8 byggverk i samme forsøk. Den nye ligger på omtrent 80 % av det. Kroppen har det litt dårligere (0,43 mot 0,54 på en skala fra −1 til 1), fordi alt nå gjøres med musklene.
+- I den ekte skogen (seks liv): med alle porter åpne bygde han mellom 83 og 336 biter og gjorde ferdig 2–15 byggverk på 30 000 steg. Med bare den første lysningen åpen bygde han 96–274 biter og 3–11 byggverk på 12 000 steg. Første bit kom etter mellom 240 og 1 300 steg. Spredningen er stor: driftene er ulike, og noen liv bruker lang tid på å få regelen for bygging på plass.
+- En Alf som er lagret fra før, beholder kropp, byggverk, sang og dagbok, og får en nyfødt hjerne. I prøvelivene kom første bit etter om lag 560 steg. Dagboka sier fra: «Alf fikk en ny og større hjerne. Nå må han finne ut av alt selv – helt fra musklene.»
+- Lagret Alf er opptil ca. 45 kB (målt over 40 liv på 20 000 steg). Før var den ca. 13 kB. Taket er 384 celler og 32 ferdigheter.
+- `scripts/alf-v2-net.ts` holder på Alfs første nervesystem, så tegn-forsøket (58) kan kjøres om igjen. Det er kontrollert mot den gamle koden på 20 000 kall uten avvik. Selve tegn-forsøket er ikke kjørt på nytt herfra.
+- Kortet om Alf viser nå hva han vil, hvordan han tenker, ferdighetene og det han har funnet ut. Hjernetegningen er høyere enn før (46 sanser til venstre). En ny ferdighet gir en tittel i skogen når helten er nær.
+- Kontrollert: typesjekk og alle tester i prosjektmappen, Alf-testene med seks ulike frøsett, 40 lange liv med lagring og lasting underveis, og at samme lagring gir samme liv videre.
+- Ikke kontrollert: produksjonsbygg (lar seg ikke kjøre i verktøyet jeg har på Macen), kortet og hjernetegningen på skjerm, og iPad og iPhone. Noen må se at tegningen passer i boka til Alf.
+- Vurdert, ikke tatt inn: koblingsskjemaet til rundormen C. elegans (OpenWorm ConnectomeToolbox, 302 nerveceller) – lisensen for gjenbruk står ikke på siden, og hjernen har ikke noe sted der et ferdig koblingsskjema gjør nytte. Fluehjerne-prosjektene (eonsystemspbc/fly-brain, ca. 138 000 nerveceller, GPL-2.0; flybody, Apache-2.0) krever Python og grafikkort og kan ikke kjøre i spillet.

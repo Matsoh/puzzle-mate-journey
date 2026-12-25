@@ -333,15 +333,15 @@ function Wardrobe({ game, trying, onClose }: { game: Adventure; trying: { curren
   );
 }
 
-/** Hjernen til Alf, tegnet slik den er akkurat nå: sansene til venstre, handlingene til høyre, og cellene han har grodd selv i midten. */
+/** Hjernen til Alf, tegnet slik den er akkurat nå: sansene til venstre, musklene og ferdighetene hans til høyre, og cellene han har grodd selv i midten. */
 function AlfBrain({ net }: { net: AlfView["net"] }) {
-  const W = 340, H = 214, at = (n: number[]) => [22 + n[0]! * (W - 44), 9 + n[1]! * (H - 18)] as const;
+  const W = 340, H = 336, at = (n: number[]) => [26 + n[0]! * (W - 52), 9 + n[1]! * (H - 18)] as const, senses = net.senses.length;
   return (
-    <svg className="alf-brain" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Hjernen til Alf: ${net.cells} nerveceller og ${net.links} koblinger`} data-testid="alf-brain">
-      {net.edges.map(([f, t, w], i) => { const [x1, y1] = at(net.nodes[f!]!), [x2, y2] = at(net.nodes[t!]!); return <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke={w! > 0 ? "#ffd98a" : "#7fc8ff"} strokeWidth={0.4 + Math.min(2.2, Math.abs(w!) * 0.8)} opacity={0.1 + Math.min(0.6, Math.abs(w!) * 0.28)} />; })}
-      {net.nodes.map((n, i) => { const [x, y] = at(n), kind = n[2]!, on = n[3]!; return <circle key={i} cx={x} cy={y} r={kind === 1 ? 2.4 + on * 1.8 : 4.6} fill={kind === 0 ? "#9fe8d0" : kind === 2 ? "#ffb86b" : "#fff3d2"} opacity={0.32 + 0.68 * on} />; })}
-      {net.senses.map((name, i) => <text key={name} x={at(net.nodes[i]!)[0] + 8} y={at(net.nodes[i]!)[1] + 2.6}>{name}</text>)}
-      {net.acts.map((name, i) => <text key={name} x={at(net.nodes[net.senses.length + i]!)[0] - 8} y={at(net.nodes[net.senses.length + i]!)[1] + 2.6} textAnchor="end">{name}</text>)}
+    <svg className="alf-brain alf-brain--wide" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Hjernen til Alf: ${net.cells} nerveceller og ${net.links} koblinger`} data-testid="alf-brain">
+      {net.edges.map(([f, t, w], i) => { const [x1, y1] = at(net.nodes[f!]!), [x2, y2] = at(net.nodes[t!]!); return <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke={w! > 0 ? "#ffd98a" : "#7fc8ff"} strokeWidth={0.3 + Math.min(1.4, Math.abs(w!) * 0.5)} opacity={0.08 + Math.min(0.5, Math.abs(w!) * 0.22)} />; })}
+      {net.nodes.map((n, i) => { const [x, y] = at(n), kind = n[2]!, on = n[3]!; return <circle key={i} cx={x} cy={y} r={kind === 1 ? 1.5 + on * 1.7 : kind === 0 ? 2.5 : kind === 2 ? 3.8 : 3} fill={kind === 0 ? "#9fe8d0" : kind === 1 ? "#fff3d2" : kind === 2 ? "#ffb86b" : "#ff8fb1"} opacity={0.3 + 0.7 * on} />; })}
+      {net.senses.map((name, i) => <text key={name} x={at(net.nodes[i]!)[0] + 6} y={at(net.nodes[i]!)[1] + 2.1} opacity={net.nodes[i]![3] ? 1 : 0.5}>{name}</text>)}
+      {net.acts.map((name, i) => <text key={name} x={at(net.nodes[senses + i]!)[0] - 7} y={at(net.nodes[senses + i]!)[1] + 2.1} textAnchor="end">{name}</text>)}
     </svg>
   );
 }
@@ -356,7 +356,6 @@ function AlfCard({ alf, game }: { alf: AlfView; game: Adventure }) {
     return () => window.removeEventListener("keydown", close);
   }, [game]);
   const MOOD = { glad: "glad", rolig: "rolig", sulten: "sulten", trøtt: "trøtt", sover: "sover", puppe: "i puppen" } as const;
-  const better = alf.then === null ? "Han er for ung til at vi kan si om han har blitt flinkere." : alf.now > alf.then + 0.02 ? "Valgene hans går bedre nå enn da han var nyfødt." : "Valgene hans går omtrent som da han var nyfødt.";
   return (
     <div className="adv-menu alf-book" role="dialog" aria-modal="true" aria-label="Alf" data-testid="alf-card">
       <div className="alf-glade" onPointerDown={e => {
@@ -389,11 +388,18 @@ function AlfCard({ alf, game }: { alf: AlfView; game: Adventure }) {
         </div>
         <h3><Sparkles /> Hjernen hans akkurat nå</h3>
         <AlfBrain net={alf.net} />
-        <p className="alf-card__note">Sansene står til venstre og handlingene til høyre. Gule tråder oppmuntrer, blå holder igjen. Prikkene i midten er celler han har grodd selv – de lyser når de er i bruk.</p>
-        <p className="alf-card__note">{alf.brain[1]} % av valgene er vaner han er sikker på, {alf.brain[2]} % prøver han seg fram, {alf.brain[0]} % er instinkt. {better} Han har drømt {alf.dreams} {alf.dreams === 1 ? "gang" : "ganger"}.</p>
+        <p className="alf-card__note">Sansene står til venstre, musklene og ferdighetene hans til høyre. Hver prikk i midten er en celle han har grodd selv: den har lært én ting som kan skje når han bruker en muskel. Gul tråd betyr at sansen må være på, blå at den må være av. Cellene lyser når det de venter på, kan skje akkurat nå.</p>
+        <p className="alf-card__note">{alf.brain[1]} % av det han gjør, har han tenkt ut selv, {alf.brain[2]} % er lek og prøving, {alf.brain[0]} % er instinkt. Han har oppdaget {alf.found} ting. Av de {alf.goals} målene han kan sette seg, klarer han {alf.can} når han vil. Han har drømt {alf.dreams} {alf.dreams === 1 ? "gang" : "ganger"}.</p>
+        <h3><Sparkles /> Det han vil akkurat nå</h3>
+        <p className="alf-card__note alf-card__aim">{alf.aim ? `Han vil ${alf.aim}.` : "Akkurat nå vil han ikke noe bestemt. Han leker og prøver seg fram."}</p>
+        {alf.thought.length > 0 && <ul className="alf-card__diary">{alf.thought.map((line, i) => <li key={i}>{line}</li>)}</ul>}
+        <h3><Sparkles /> Ferdigheter han har satt sammen selv</h3>
+        <ul className="alf-card__diary">{alf.skills.length ? alf.skills.map((line, i) => <li key={i}>Han {line}</li>) : <li>Ingen ennå. De blir til mens han sover, av det som har lyktes.</li>}</ul>
+        <h3><Sparkles /> Det han tror han har funnet ut</h3>
+        <ul className="alf-card__diary">{alf.theories.length ? alf.theories.map((line, i) => <li key={i}>{line}</li>) : <li>Ingenting sikkert ennå.</li>}</ul>
         <h3><Sparkles /> Dagboka</h3>
         <ul className="alf-card__diary">{alf.diary.length ? alf.diary.map((d, i) => <li key={i}>{d}</li>) : <li>Ingenting har skjedd ennå.</li>}</ul>
-        <p className="adv-menu__rule">Ingen har trent hjernen til Alf, og ingen bestemmer hva han gjør, blir til eller bygger. Han lærer bare av sitt eget liv.</p>
+        <p className="adv-menu__rule">Alf har bare fått sanser, drifter og ni muskler. Hva som skjer når han bruker dem, hva han vil og hva han kan, har han funnet ut selv. Ingen har trent ham, og ingen bestemmer hva han gjør, blir til eller bygger.</p>
       </div>
     </div>
   );
